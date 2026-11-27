@@ -1,0 +1,15 @@
+{
+  "name": "agy-tavern",
+  "displayName": "AgyTavern",
+  "version": "1.0.0",
+  "description": "SillyTavern-compatible roleplay workstation inside Antigravity: V2/V3 PNG cards, recursive World Info, Prompt Manager, DAG swipe branches, sandboxed HUD cards, and hot-swappable external API or AGY native LLM drivers.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "AgyTavern"
+  },
+  "suggestedPrompts": [
+    "打开 AgyTavern 角色扮演工作台",
+    "为 AgyTavern 创作一张赛博朋克侦探 V3 角色卡和配套世界书",
+    "帮我设计一个驱动前端 RPG 状态栏卡片的 SillyTavern 正则脚本"
+  ]
+}
