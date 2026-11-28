@@ -873,23 +873,36 @@ export const App: React.FC = () => {
         <button
           className={`btn btn-xs ${mobileView === 'left' ? 'btn-primary' : ''}`}
           style={{ flex: 1 }}
-          onClick={() => setMobileView('left')}
+          onClick={() => {
+            setShowLeft(true);
+            setMobileView('left');
+          }}
         >
           角色 / 存档
         </button>
         <button
           className={`btn btn-xs ${mobileView === 'right' ? 'btn-primary' : ''}`}
           style={{ flex: 1 }}
-          onClick={() => setMobileView('right')}
+          onClick={() => {
+            setShowRight(true);
+            setMobileView('right');
+          }}
         >
           引擎控制台
         </button>
       </div>
 
       <div className={workspaceClass}>
-        {showLeft && (
-          <div className={mobileView !== 'left' ? 'pane-hidden-mobile' : ''} style={{ display: 'contents' }}>
-            <LeftSidebar
+        <div
+          className={[
+            'pane-slot',
+            !showLeft ? 'pane-collapsed-desktop' : '',
+            mobileView !== 'left' ? 'pane-hidden-mobile' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          <LeftSidebar
               cards={cards}
               activeCardId={activeCard?.id || ''}
               personas={personas}
@@ -958,19 +971,25 @@ export const App: React.FC = () => {
                 });
                 await loadBootstrap();
               }}
-              onActivateNode={async (nodeId) => {
-                if (!activeChat) return;
-                const updated = await bridgeClient.rpc<ChatSession>('chat.activateNode', {
-                  chatId: activeChat.id,
-                  nodeId,
-                });
-                setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-              }}
-            />
-          </div>
-        )}
+            onActivateNode={async (nodeId) => {
+              if (!activeChat) return;
+              const updated = await bridgeClient.rpc<ChatSession>('chat.activateNode', {
+                chatId: activeChat.id,
+                nodeId,
+              });
+              setChats((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+            }}
+          />
+        </div>
 
-        <div className={mobileView !== 'chat' ? 'pane-hidden-mobile' : ''} style={{ display: 'contents' }}>
+        <div
+          className={[
+            'pane-slot',
+            mobileView !== 'chat' ? 'pane-hidden-mobile' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
           <ChatCanvas
             card={activeCard}
             persona={activePersona}
@@ -1069,9 +1088,16 @@ export const App: React.FC = () => {
           />
         </div>
 
-        {showRight && (
-          <div className={mobileView !== 'right' ? 'pane-hidden-mobile' : ''} style={{ display: 'contents' }}>
-            <StudioPanel
+        <div
+          className={[
+            'pane-slot',
+            !showRight ? 'pane-collapsed-desktop' : '',
+            mobileView !== 'right' ? 'pane-hidden-mobile' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          <StudioPanel
               connections={connections}
               settings={settings}
               presets={presets}
@@ -1199,7 +1225,6 @@ export const App: React.FC = () => {
               }}
             />
           </div>
-        )}
       </div>
       </>
       )}

@@ -187,6 +187,7 @@ textarea:focus {
 .tavern-workspace {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -202,6 +203,12 @@ textarea:focus {
 
 .tavern-workspace.hide-both {
   grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1021px) {
+  .pane-collapsed-desktop {
+    display: none !important;
+  }
 }
 
 .pane-left,
@@ -248,12 +255,14 @@ textarea:focus {
 @media (max-width: 1020px) {
   .compact-tabs {
     display: flex;
+    flex-shrink: 0;
   }
   .tavern-workspace,
   .tavern-workspace.hide-left,
   .tavern-workspace.hide-right,
   .tavern-workspace.hide-both {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
   .desktop-only-toggle {
     display: none;
@@ -261,6 +270,21 @@ textarea:focus {
   .pane-hidden-mobile {
     display: none !important;
   }
+}
+
+.pane-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane-slot > .pane-left,
+.pane-slot > .pane-center,
+.pane-slot > .pane-right {
+  flex: 1;
+  min-height: 0;
 }
 
 .card-tile {
