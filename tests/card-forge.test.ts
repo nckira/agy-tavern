@@ -31,6 +31,13 @@ describe('Card Forge Studio & 4-Seat Workshop Suite', () => {
     expect(masters.map((m) => m.id)).toEqual(['reina', 'lilith', 'noelle', 'siqi']);
     for (const m of masters) {
       expect(m.avatarDataUrl.startsWith('data:image/jpeg;base64,')).toBe(true);
+      const b64 = m.avatarDataUrl.split(',')[1] || '';
+      expect(b64.length % 4).toBe(0);
+      const bytes = Buffer.from(b64, 'base64');
+      expect(bytes[0]).toBe(0xff);
+      expect(bytes[1]).toBe(0xd8);
+      expect(bytes[bytes.length - 2]).toBe(0xff);
+      expect(bytes[bytes.length - 1]).toBe(0xd9);
     }
 
     const { card } = buildCardMakerWorkshopBundle();
