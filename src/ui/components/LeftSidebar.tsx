@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Download,
+  FolderOpen,
   GitBranch,
   MessageSquarePlus,
   Pencil,
@@ -8,8 +9,10 @@ import {
   Trash2,
   Upload,
   UserCircle2,
+  Wand2,
   X,
 } from 'lucide-react';
+import { CARDMAKER_WORKSHOP_ID } from '../../core/cards/cardTemplates.ts';
 import type { CharacterCard, ChatNode, ChatSession, UserPersona } from '../../core/types.ts';
 import { bridgeClient } from '../bridge/mcpBridge.ts';
 import { CardAvatar } from './CardAvatar.tsx';
@@ -23,9 +26,10 @@ interface LeftSidebarProps {
   chats: ChatSession[];
   activeChatId: string;
   onSelectCard: (cardId: string) => void;
-  onImportCardFile: (file: File) => Promise<void>;
+  onImportCardFile: (file: File) => Promise<unknown>;
   onNewCard: () => void;
   onEditCard: (card: CharacterCard) => void;
+  onSendCardToWorkshop?: (card: CharacterCard) => void;
   onDeleteCard: (cardId: string) => void;
   onSelectPersona: (personaId: string) => void;
   onSavePersona: (persona: Partial<UserPersona> & { name: string }) => Promise<void>;
@@ -48,6 +52,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onImportCardFile,
   onNewCard,
   onEditCard,
+  onSendCardToWorkshop,
   onDeleteCard,
   onSelectPersona,
   onSavePersona,
@@ -63,6 +68,15 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [editingPersona, setEditingPersona] = useState<UserPersona | null>(null);
   const [showDagModal, setShowDagModal] = useState(false);
+  const [exportedBanner, setExportedBanner] = useState<{ filePath: string; filename: string } | null>(null);
+
+  const handleDiskExport = async (cardId: string) => {
+    const res = await bridgeClient.rpc<{ filePath: string; filename: string }>('card.exportToDisk', {
+      cardId,
+      format: 'png',
+    });
+    setExportedBanner({ filePath: res.filePath, filename: res.filename });
+  };
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const activeBranchIds = new Set(getActiveBranchUI(activeChat).map((t) => t.node.id));
@@ -168,8 +182,47 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           />
 
           <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginBottom: 8 }}>
-            支持直接拖拽 V2/V3 角色卡 .png 或 .json 到此处导入
+            支持直接拖拽 V2/V3 角色卡 .png 或 .json 到此处导入；点卡片右侧 🪄 可送回工坊让主理人继续深化
           </div>
+
+          {exportedBanner && (
+            <div
+              style={{
+                padding: '7px 9px',
+                borderRadius: 7,
+                background: 'rgba(52, 211, 153, 0.12)',
+                border: '1px solid rgba(52, 211, 153, 0.38)',
+                fontSize: 11.5,
+                marginBottom: 8,
+                wordBreak: 'break-all',
+              }}
+            >
+              <div style={{ fontWeight: 600, color: 'var(--success)', marginBottom: 4 }}>
+                ✅ 已导出：{exportedBanner.filename}
+              </div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: 11, marginBottom: 6 }}>
+                路径：{exportedBanner.filePath}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() =>
+                    void bridgeClient.rpc('card.revealFile', { filePath: exportedBanner.filePath })
+                  }
+                >
+                  <FolderOpen size={11} /> 打开所在文件夹
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost btn-xs"
+                  onClick={() => setExportedBanner(null)}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+          )}
 
           {cards.map((card) => {
             const active = card.id === activeCardId;
@@ -206,20 +259,27 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 >
                   <button
                     className="btn-ghost btn-xs"
-                    title="编辑角色卡"
+                    title="在全能写卡台打开编辑"
                     onClick={() => onEditCard(card)}
                   >
                     <Pencil size={12} />
                   </button>
-                  <a
+                  {card.id !== CARDMAKER_WORKSHOP_ID && onSendCardToWorkshop && (
+                    <button
+                      className="btn-ghost btn-xs"
+                      title="送回织梦工坊让零奈/莉莉丝/诺艾尔继续深化或改写"
+                      onClick={() => onSendCardToWorkshop(card)}
+                    >
+                      <Wand2 size={12} />
+                    </button>
+                  )}
+                  <button
                     className="btn-ghost btn-xs"
-                    title="导出为嵌入 V2+V3 元数据的 PNG"
-                    href={bridgeClient.getExportPngUrl(card.id)}
-                    download={`${card.name}.png`}
-                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                    title="导出 V2+V3 PNG 到本地 Downloads/AgyTavern导出的角色卡"
+                    onClick={() => void handleDiskExport(card.id)}
                   >
                     <Download size={12} />
-                  </a>
+                  </button>
                   {cards.length > 1 && (
                     <button
                       className="btn-ghost btn-xs"

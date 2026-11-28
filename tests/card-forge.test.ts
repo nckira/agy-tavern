@@ -16,6 +16,7 @@ import {
   buildMockSnapshotsForCard,
   buildUiForgeHtml,
   buildUiForgeRegexPair,
+  decompileCardToWorkshopDraft,
   diagnoseLegacyCard,
   dryRunCardLorebook,
   reforgeLegacyCard,
@@ -174,5 +175,33 @@ describe('Card Forge Studio & 4-Seat Workshop Suite', () => {
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('decompiles existing cards back into workshop draft without leaking default 角色.好感度', () => {
+    const customForged = compileWorkshopDraftToCard({
+      masterId: 'reina',
+      templateId: 'mvu-rpg-hud',
+      uiThemeId: 'parchment-trpg',
+      name: '小豆',
+      description: '赤柴向导少女',
+      mvuInit: {
+        dangoFund: 2,
+        dangoGoal: 30,
+        tailWag: 25,
+        lostCount: 0,
+      },
+      loreEntries: [{ title: '铃铛亭', keys: ['铃铛亭'], content: '边境小镇酒馆' }],
+    });
+
+    // Must NOT inject hardcoded 角色.好感度 broken references!
+    const radar = analyzeCardVariables(customForged);
+    expect(radar.brokenReferences).toHaveLength(0);
+
+    // Reverse decompile back into workshop draft for further deepening
+    const draftBack = decompileCardToWorkshopDraft(customForged, 'lilith');
+    expect(draftBack.createdCardId).toBe(customForged.id);
+    expect(draftBack.name).toBe('小豆');
+    expect(draftBack.masterId).toBe('lilith');
+    expect((draftBack.loreEntries as unknown[]).length).toBe(1);
   });
 });

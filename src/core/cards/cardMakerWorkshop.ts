@@ -645,7 +645,13 @@ ${siqi.voiceSample}<%
 [语感示范]
 ${reina.voiceSample}<% } %>
 
-[实时蓝图状态] 角色「<%= d.name || '未命名' %>」· 架构分支：<%= d.templateId || 'mvu-rpg-hud' %> · 前端皮肤：<%= d.uiThemeId || 'cyber-glitch' %> · 完成度：<%= d.completion || 10 %>% · 字段：[<%= filled %>]。`,
+[实时蓝图状态] 角色「<%= d.name || '未命名' %>」· 架构分支：<%= d.templateId || 'mvu-rpg-hud' %> · 前端皮肤：<%= d.uiThemeId || 'cyber-glitch' %> · 完成度：<%= d.completion || 10 %>% · 字段：[<%= filled %>]。<% if (d.description || d.firstMes) { %>
+[当前已载入卡胚内容摘要（供继续深化/改写，修改时直接覆写对应字段）]
+- 角色设定: <%= String(d.description || '').slice(0, 900) %>
+- 性格/场景: <%= String(d.personality || '') %> / <%= String(d.scenario || '').slice(0, 260) %>
+- 主开场白: <%= String(d.firstMes || '').slice(0, 500) %>
+- MVU 初始树: <%= d.mvuInit && Object.keys(d.mvuInit).length ? JSON.stringify(d.mvuInit).slice(0, 500) : '空' %>
+- 世界书词条: <%= Array.isArray(d.loreEntries) && d.loreEntries.length ? d.loreEntries.map(x => x.title || x.comment).join('、') : '空' %><% } %>`,
         },
         {
           uid: 3,
@@ -661,15 +667,16 @@ ${reina.voiceSample}<% } %>
         },
         {
           uid: 4,
-          comment: '许愿三分支架构规范（纯文字 / 纯MVU / EJS+MVU+前端）',
+          comment: '许愿三分支架构规范与中文高颜值状态栏铁律',
           keys: ['MVU', 'EJS', '状态栏', '前端', '老卡', '变量', '养成', 'RPG'],
           constant: true,
           position: 'after_char',
           order: 170,
-          content: `[三大许愿路线分工]
-1. 纯文字线 (narrative-v3)：零数值干扰，hudEnabled=false；重心放在人物骨相反差、mesExample 语感与黄金三段式差分开场白。
-2. 纯 MVU 逻辑线 (mvu-core)：hudEnabled=false；设计精炼 stat_data 记账树驱动长线因果，绝不强塞花哨状态栏。
-3. EJS+MVU+前端满配线 (mvu-rpg-hud / world-sim-ensemble)：hudEnabled=true；设计 stat_data + EJS 分阶段条件世界书（不到数值绝不剧透后期机密）+ 选择契合题材的 uiThemeId 前端皮肤。`,
+          content: `[三大许愿路线与 MVU 美学铁律]
+1. 纯文字线 (narrative-v3)：零数值干扰，hudEnabled=false。
+2. 纯 MVU 逻辑线 (mvu-core)：hudEnabled=false；精炼 stat_data 后台记账。
+3. EJS+MVU+前端满配线 (mvu-rpg-hud / world-sim-ensemble)：hudEnabled=true；
+   - 【严禁裸英文驼峰键名！】mvuInit 必须按清晰中文分组与中文语义键名设计（例如：{ "小豆状态": { "摇尾开心度": 25, "团子定金": "2/30", "耳朵姿态": "警觉立耳", "嘴硬借口": "按合同办事！" }, "行囊": { "零食腰包": ["烤红薯", "风干肉干×2"] } }）；上限配对直接写成 "2/30" 字符串，计次写成 "0 次"，绝不把目标上限和计次单独拆成无意义进度条！`,
         },
       ],
     },

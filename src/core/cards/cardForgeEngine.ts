@@ -134,9 +134,10 @@ export interface BuildUiForgeOptions {
 export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
   const meta = UI_FORGE_THEMES.find((t) => t.id === opts.themeId) || UI_FORGE_THEMES[0];
   const varsCss = THEME_CSS_VARS[meta.id];
-  const actions = opts.quickActions && opts.quickActions.length > 0 ? opts.quickActions : meta.defaultQuickActions;
+  const actions =
+    opts.quickActions && opts.quickActions.length > 0 ? opts.quickActions : meta.defaultQuickActions;
   const defaultCollapsed = opts.collapsibleDefaultCollapsed ?? meta.id === 'minimal-pill';
-  const headerTitle = opts.title?.trim() || '{{char}} · 实时状态面板';
+  const headerTitle = opts.title?.trim() || '{{char}} · 状态手账';
 
   const actionsJson = JSON.stringify(actions);
 
@@ -145,14 +146,23 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
   :root { ${varsCss.dark} }
   body.light-theme { ${varsCss.light} }
   .uf-card {
-    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
     background: var(--uf-bg);
     color: var(--uf-text);
     border: 1px solid var(--uf-border);
     border-radius: var(--uf-radius);
-    padding: 11px 13px;
+    padding: 13px 15px;
     box-sizing: border-box;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.26);
+    position: relative;
+    overflow: hidden;
+  }
+  .uf-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 2px;
+    background: var(--uf-bar);
+    opacity: 0.85;
   }
   .uf-head {
     display: flex;
@@ -161,50 +171,81 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
     gap: 8px;
     cursor: pointer;
     user-select: none;
+    flex-wrap: wrap;
   }
-  .uf-title { font-size: 12.5px; font-weight: 700; color: var(--uf-accent); display: flex; align-items: center; gap: 6px; }
+  .uf-title { font-size: 13px; font-weight: 700; color: var(--uf-accent); display: flex; align-items: center; gap: 6px; letter-spacing: 0.02em; }
   .uf-badges { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
   .uf-pill {
     font-size: 11px;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 999px;
     background: var(--uf-panel);
     border: 1px solid var(--uf-border);
     color: var(--uf-text);
+    white-space: nowrap;
   }
-  .uf-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .uf-body { margin-top: 11px; display: flex; flex-direction: column; gap: 9px; }
   .uf-body.collapsed { display: none; }
   .uf-sec {
     background: var(--uf-panel);
-    border-radius: 8px;
-    padding: 8px 10px;
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 10px;
+    padding: 9px 11px;
   }
   .uf-sec-title {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--uf-muted);
     letter-spacing: 0.04em;
-    margin-bottom: 6px;
-    text-transform: uppercase;
+    margin-bottom: 7px;
   }
-  .uf-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 7px; }
-  .uf-bar-item { font-size: 11.5px; }
-  .uf-bar-top { display: flex; justify-content: space-between; margin-bottom: 3px; }
-  .uf-bar-track { height: 6px; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden; }
-  .uf-bar-fill { height: 100%; border-radius: 999px; background: var(--uf-bar); transition: width 0.25s ease; }
-  .uf-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 5px 10px; font-size: 11.5px; }
-  .uf-kv { display: flex; gap: 5px; align-items: baseline; word-break: break-word; }
-  .uf-k { color: var(--uf-muted); flex-shrink: 0; }
-  .uf-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
-  .uf-tag { font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--uf-border); background: rgba(255,255,255,0.04); }
+  .uf-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 9px 12px; }
+  .uf-bar-item { font-size: 12px; }
+  .uf-bar-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 6px; }
+  .uf-bar-val { font-size: 11.5px; font-weight: 700; color: var(--uf-accent); font-variant-numeric: tabular-nums; }
+  .uf-bar-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.20); overflow: hidden; }
+  .uf-bar-fill { height: 100%; border-radius: 999px; background: var(--uf-bar); transition: width 0.3s ease; }
+  .uf-state-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .uf-state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.045);
+    border: 1px solid var(--uf-border);
+  }
+  body.light-theme .uf-state-chip { background: rgba(15,23,42,0.035); }
+  .uf-chip-k { color: var(--uf-muted); font-size: 11px; }
+  .uf-chip-v { font-weight: 600; }
+  .uf-quote-box {
+    padding: 7px 11px;
+    border-left: 3px solid var(--uf-accent);
+    background: rgba(255,255,255,0.04);
+    border-radius: 0 8px 8px 0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  body.light-theme .uf-quote-box { background: rgba(15,23,42,0.04); }
+  .uf-quote-k { font-size: 10.5px; color: var(--uf-muted); font-weight: 600; margin-bottom: 2px; }
+  .uf-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+  .uf-tag {
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--uf-border);
+    background: rgba(255,255,255,0.05);
+  }
   .uf-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
   .uf-btn {
     background: var(--uf-panel);
     color: var(--uf-text);
     border: 1px solid var(--uf-border);
-    border-radius: 7px;
-    padding: 5px 10px;
+    border-radius: 8px;
+    padding: 5px 11px;
     font-size: 11.5px;
+    font-weight: 500;
     cursor: pointer;
     transition: filter 0.15s, transform 0.1s;
   }
@@ -217,7 +258,7 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
     <div class="uf-badges" id="uf-summary-badges"></div>
   </div>
   <div class="uf-body${defaultCollapsed ? ' collapsed' : ''}" id="uf-body">
-    <div id="uf-sections"></div>
+    <div id="uf-sections" style="display:flex;flex-direction:column;gap:8px"></div>
     <div class="uf-actions" id="uf-actions"></div>
   </div>
 </div>
@@ -225,6 +266,47 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
 (function() {
   var ACTIONS = ${actionsJson};
   var collapsed = ${defaultCollapsed ? 'true' : 'false'};
+
+  var KEY_MAP = {
+    affection: '💖 好感度', trust: '🤝 信任度', intimacy: '💞 亲密度', love: '💗 爱意',
+    hp: '❤️ 体力', mp: '💧 精力/魔力', energy: '⚡ 精力', sanity: '🧠 理智值',
+    mood: '✨ 当前心境', emotion: '✨ 当前情绪', stage: '🌙 关系阶段',
+    location: '📍 当前地点', loc: '📍 当前地点', time: '⏳ 当前时间', weather: '🌦️ 天气',
+    dango: '🍡 团子定金', dangofund: '🍡 团子定金', tailwag: '🐕 摇尾开心度',
+    earmode: '🐾 耳朵姿态', heatgauge: '💓 心跳升温', sensitivespot: '✨ 敏感弱点',
+    contractexcuse: '💬 嘴硬借口', snackpouch: '🥐 零食腰包', lostcount: '🧭 迷路记录',
+    gold: '🪙 金币', coin: '🪙 铜币', level: '⭐ 等级'
+  };
+
+  function prettyLabel(k) {
+    var low = String(k || '').toLowerCase();
+    if (KEY_MAP[low]) return KEY_MAP[low];
+    if (/^[a-zA-Z0-9_]+$/.test(k)) {
+      return k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, function(c){ return c.toUpperCase(); });
+    }
+    if (/好感|心动|爱意/.test(k)) return '💖 ' + k;
+    if (/信任|默契/.test(k)) return '🤝 ' + k;
+    if (/体力|生命/.test(k)) return '❤️ ' + k;
+    if (/精力|魔力|星髓|理智/.test(k)) return '💧 ' + k;
+    if (/摇尾|开心/.test(k)) return '🐕 ' + k;
+    if (/心跳|羞耻|升温|动摇|黑化|紧张/.test(k)) return '💓 ' + k;
+    if (/团子|定金|存款|基金/.test(k)) return '🍡 ' + k;
+    if (/地点|位置|区域/.test(k)) return '📍 ' + k;
+    if (/时间|纪年|时段/.test(k)) return '⏳ ' + k;
+    if (/情绪|心境|态度|状态|耳朵/.test(k)) return '✨ ' + k;
+    return k;
+  }
+
+  function isCounterKey(k) {
+    return /(count|times|num|day|days|lv|level|gold|coin|silver|次数|记录|天数|等级|金币|银币|铜币)$/i.test(k);
+  }
+  function isQuoteKey(k, valStr) {
+    return /(excuse|quote|thought|mind|note|rumor|goal|借口|心声|内心|口头禅|嘟囔|台词|备忘|目标|线索)/i.test(k) ||
+      (valStr.length >= 13 && /[！？…~”」]/.test(valStr));
+  }
+  function isBagKey(k) {
+    return /(pouch|bag|items|inventory|snack|pocket|腰包|背包|持有物|携带物|零食|行囊|道具|传闻)/i.test(k);
+  }
 
   function syncTheme(theme) {
     document.body.classList.toggle('light-theme', theme === 'light');
@@ -242,7 +324,6 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
     return sum;
   }
 
-  // Dual-host reply sender: native AgyTavern bridge OR vanilla SillyTavern TavernHelper slash fallback
   function sendActionReply(text) {
     if (window.TavernBridge && typeof window.TavernBridge.sendReply === 'function') {
       window.TavernBridge.sendReply(text);
@@ -262,29 +343,81 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
   }
 
   function renderSection(container, secTitle, obj, summaryOut) {
+    var keys = Object.keys(obj || {}).filter(function(k) {
+      return k !== '$meta' && k !== '__mvu_snapshot__' && k !== 'draft';
+    });
+    if (!keys.length) return;
+
+    var consumed = {};
     var bars = [];
-    var kvs = [];
-    var lists = [];
-    Object.keys(obj || {}).forEach(function(k) {
-      if (k === '$meta' || k === '__mvu_snapshot__' || k === 'draft') return;
-      var v = obj[k];
-      if (typeof v === 'number' && isFinite(v)) {
-        bars.push({ k: k, v: v });
-        if (summaryOut.length < 3) summaryOut.push(k + ' ' + v);
-      } else if (typeof v === 'string' || typeof v === 'boolean') {
-        var numMatch = /^(-?\\d+(?:\\.\\d+)?)\\s*\\/\\s*(\\d+(?:\\.\\d+)?)$/.exec(String(v));
-        if (numMatch) {
-          bars.push({ k: k, v: Number(numMatch[1]), max: Number(numMatch[2]), label: String(v) });
-        } else {
-          kvs.push({ k: k, v: String(v) });
-          if (summaryOut.length < 3 && String(v).length <= 14) summaryOut.push(String(v));
+    var chips = [];
+    var quotes = [];
+    var bags = [];
+
+    keys.forEach(function(k) {
+      if (consumed[k]) return;
+      var pairMatch = /^(.+?)(Fund|Current|Now|Val|定金|当前|进度)$/i.exec(k);
+      if (pairMatch && typeof obj[k] === 'number') {
+        var base = pairMatch[1];
+        var capKey = keys.find(function(other) {
+          return other !== k && typeof obj[other] === 'number' &&
+            new RegExp('^' + base.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&') + '(Goal|Max|Target|Cap|目标|上限)$', 'i').test(other);
+        });
+        if (capKey) {
+          consumed[k] = true;
+          consumed[capKey] = true;
+          var curV = Number(obj[k]);
+          var maxV = Math.max(1, Number(obj[capKey]));
+          bars.push({ label: prettyLabel(k), v: curV, max: maxV, text: curV + ' / ' + maxV });
+          if (summaryOut.length < 2) summaryOut.push(prettyLabel(k) + ' ' + curV + '/' + maxV);
+          return;
         }
-      } else if (Array.isArray(v)) {
-        lists.push({ k: k, items: v });
+      }
+      if (/(Goal|Max|Target|Cap|上限)$/i.test(k) && typeof obj[k] === 'number') {
+        var prefix = k.replace(/(Goal|Max|Target|Cap|上限)$/i, '');
+        var hasCur = keys.some(function(other) {
+          return other !== k && other.toLowerCase().indexOf(prefix.toLowerCase()) === 0;
+        });
+        if (hasCur) { consumed[k] = true; return; }
       }
     });
 
-    if (!bars.length && !kvs.length && !lists.length) return;
+    keys.forEach(function(k) {
+      if (consumed[k]) return;
+      var v = obj[k];
+      if (typeof v === 'number' && isFinite(v)) {
+        if (isCounterKey(k)) {
+          var unit = /count|times|记录|次数/i.test(k) ? ' 次' : '';
+          chips.push({ k: prettyLabel(k), v: String(v) + unit });
+        } else {
+          var max = Math.abs(v) > 100 ? Math.ceil(Math.abs(v) / 100) * 100 : 100;
+          bars.push({ label: prettyLabel(k), v: v, max: max, text: v + ' / ' + max });
+          if (summaryOut.length < 2) summaryOut.push(prettyLabel(k) + ' ' + v);
+        }
+      } else if (typeof v === 'string' || typeof v === 'boolean') {
+        var s = String(v).trim();
+        if (!s) return;
+        var slashNum = /^(-?\\d+(?:\\.\\d+)?)\\s*\\/\\s*(\\d+(?:\\.\\d+)?)([^0-9]*)$/.exec(s);
+        if (slashNum) {
+          bars.push({ label: prettyLabel(k), v: Number(slashNum[1]), max: Number(slashNum[2]) || 100, text: s });
+          if (summaryOut.length < 2) summaryOut.push(prettyLabel(k) + ' ' + s);
+        } else if (isBagKey(k)) {
+          var splitItems = s.split(/[、，,;；]/).map(function(x){ return x.trim(); }).filter(Boolean);
+          bags.push({ label: prettyLabel(k), items: splitItems });
+        } else if (isQuoteKey(k, s)) {
+          quotes.push({ label: prettyLabel(k), text: s });
+        } else {
+          chips.push({ k: prettyLabel(k), v: s });
+          if (summaryOut.length < 3 && /location|loc|地点|位置|ear|情绪|心境/i.test(k) && s.length <= 12) {
+            summaryOut.unshift((/location|loc|地点/.test(k) ? '📍 ' : '') + s);
+          }
+        }
+      } else if (Array.isArray(v)) {
+        bags.push({ label: prettyLabel(k), items: v });
+      }
+    });
+
+    if (!bars.length && !chips.length && !quotes.length && !bags.length) return;
     var sec = document.createElement('div');
     sec.className = 'uf-sec';
     if (secTitle) {
@@ -293,20 +426,41 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
       hd.textContent = secTitle;
       sec.appendChild(hd);
     }
+
+    if (chips.length) {
+      var cWrap = document.createElement('div');
+      cWrap.className = 'uf-state-chips';
+      if (bars.length || quotes.length || bags.length) cWrap.style.marginBottom = '8px';
+      chips.forEach(function(c) {
+        var chip = document.createElement('span');
+        chip.className = 'uf-state-chip';
+        var ck = document.createElement('span');
+        ck.className = 'uf-chip-k';
+        ck.textContent = c.k;
+        var cv = document.createElement('span');
+        cv.className = 'uf-chip-v';
+        cv.textContent = c.v;
+        chip.appendChild(ck);
+        chip.appendChild(cv);
+        cWrap.appendChild(chip);
+      });
+      sec.appendChild(cWrap);
+    }
+
     if (bars.length) {
       var bWrap = document.createElement('div');
       bWrap.className = 'uf-bars';
       bars.forEach(function(b) {
-        var max = b.max || (Math.abs(b.v) > 100 ? Math.ceil(Math.abs(b.v) / 100) * 100 : 100);
-        var pct = Math.max(0, Math.min(100, Math.round((b.v / (max || 100)) * 100)));
+        var pct = Math.max(0, Math.min(100, Math.round((Math.max(0, b.v) / (b.max || 100)) * 100)));
         var item = document.createElement('div');
         item.className = 'uf-bar-item';
         var top = document.createElement('div');
         top.className = 'uf-bar-top';
         var ks = document.createElement('span');
-        ks.textContent = b.k;
-        var vs = document.createElement('strong');
-        vs.textContent = b.label || String(b.v);
+        ks.textContent = b.label;
+        var vs = document.createElement('span');
+        vs.className = 'uf-bar-val';
+        vs.textContent = b.text;
         top.appendChild(ks);
         top.appendChild(vs);
         var tr = document.createElement('div');
@@ -321,38 +475,36 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
       });
       sec.appendChild(bWrap);
     }
-    if (kvs.length) {
-      var kvWrap = document.createElement('div');
-      kvWrap.className = 'uf-kv-grid';
-      if (bars.length) kvWrap.style.marginTop = '7px';
-      kvs.forEach(function(kv) {
-        var row = document.createElement('div');
-        row.className = 'uf-kv';
-        var kEl = document.createElement('span');
-        kEl.className = 'uf-k';
-        kEl.textContent = kv.k + ':';
-        var vEl = document.createElement('span');
-        vEl.textContent = kv.v;
-        row.appendChild(kEl);
-        row.appendChild(vEl);
-        kvWrap.appendChild(row);
-      });
-      sec.appendChild(kvWrap);
-    }
-    lists.forEach(function(lst) {
+
+    quotes.forEach(function(q) {
+      var qBox = document.createElement('div');
+      qBox.className = 'uf-quote-box';
+      if (bars.length || chips.length) qBox.style.marginTop = '8px';
+      var qk = document.createElement('div');
+      qk.className = 'uf-quote-k';
+      qk.textContent = q.label;
+      var qt = document.createElement('div');
+      qt.textContent = '“' + q.text.replace(/^[“「]|[”」]$/g, '') + '”';
+      qBox.appendChild(qk);
+      qBox.appendChild(qt);
+      sec.appendChild(qBox);
+    });
+
+    bags.forEach(function(lst) {
       var lWrap = document.createElement('div');
-      lWrap.style.marginTop = '6px';
+      if (bars.length || chips.length || quotes.length) lWrap.style.marginTop = '8px';
       var lt = document.createElement('div');
       lt.style.fontSize = '11px';
+      lt.style.fontWeight = '600';
       lt.style.color = 'var(--uf-muted)';
-      lt.textContent = lst.k + ' (' + lst.items.length + ')';
+      lt.textContent = lst.label;
       var tags = document.createElement('div');
       tags.className = 'uf-tags';
       if (!lst.items.length) {
         var empty = document.createElement('span');
         empty.className = 'uf-tag';
         empty.style.opacity = '0.6';
-        empty.textContent = '空';
+        empty.textContent = '空空如也';
         tags.appendChild(empty);
       } else {
         lst.items.forEach(function(it) {
@@ -401,7 +553,7 @@ export function buildUiForgeHtml(opts: BuildUiForgeOptions): string {
       secHost.appendChild(hint);
     }
 
-    summary.slice(0, 3).forEach(function(txt) {
+    summary.slice(0, 2).forEach(function(txt) {
       var p = document.createElement('span');
       p.className = 'uf-pill';
       p.textContent = txt;
@@ -1335,3 +1487,92 @@ export function auditStPortability(card: CharacterCard): StPortabilityCheckItem[
 
   return checks;
 }
+
+// ============================================================================
+// 7. Reverse-Decompile Existing / Downloaded CharacterCard -> Workshop Draft
+// ============================================================================
+
+const BOILERPLATE_LORE_KEYS = new Set([
+  'MVU_CONTRACT',
+  'MVU_CORE_CONTRACT',
+  'MVU_SYNC',
+  'EJS_RELATION',
+  'EJS_STAGE',
+  'WORLD_GM',
+  'TENSION',
+  'RULE',
+]);
+
+export function decompileCardToWorkshopDraft(
+  card: CharacterCard,
+  masterId = 'reina',
+): Record<string, unknown> {
+  const hasMvu =
+    (isPlainObject(card.initVariables) && Object.keys(card.initVariables).length > 0) ||
+    (isPlainObject(card.extensions?.mvu_init) &&
+      Object.keys(card.extensions!.mvu_init as object).length > 0);
+  const displayRx = (card.regexScripts || []).find((r) => !r.disabled && r.markdownOnly);
+  const hudEnabled = Boolean(displayRx);
+
+  const inferredTpl =
+    typeof card.extensions?.sourceTemplateId === 'string'
+      ? card.extensions.sourceTemplateId
+      : hudEnabled
+        ? 'mvu-rpg-hud'
+        : hasMvu
+          ? 'mvu-core'
+          : 'narrative-v3';
+
+  const stripTrailingHud = (s: string) =>
+    s
+      .replace(/\n?<UpdateVariable>\s*\/\* @agy-greeting-patch \*\/[\s\S]*?<\/UpdateVariable>/gi, '')
+      .replace(/\n?<(?:status-hud|world-hud)\s*\/?>\s*$/gi, '')
+      .trim();
+
+  const rawMvu = isPlainObject(card.initVariables)
+    ? card.initVariables
+    : isPlainObject(card.extensions?.mvu_init)
+      ? (card.extensions!.mvu_init as Record<string, unknown>)
+      : {};
+  const mvuStatRoot = isPlainObject(rawMvu.stat_data) ? rawMvu.stat_data : rawMvu;
+
+  const customLore = (card.characterBook?.entries || [])
+    .filter((e) => !e.keys.some((k) => BOILERPLATE_LORE_KEYS.has(k)))
+    .map((e) => ({
+      title: e.title,
+      keys: e.keys,
+      secondaryKeys: e.secondaryKeys,
+      content: e.content,
+      constant: e.constant,
+      position: e.position,
+      depth: e.depth,
+      order: e.order,
+    }));
+
+  return {
+    masterId,
+    createdCardId: card.id,
+    templateId: inferredTpl,
+    uiThemeId:
+      typeof card.extensions?.uiThemeId === 'string'
+        ? card.extensions.uiThemeId
+        : 'parchment-trpg',
+    hudEnabled,
+    name: card.name,
+    tags: card.tags,
+    description: card.description,
+    personality: card.personality,
+    scenario: card.scenario,
+    firstMes: stripTrailingHud(card.firstMes),
+    alternateGreetings: card.alternateGreetings.map(stripTrailingHud),
+    mesExample: card.mesExample,
+    postHistoryInstructions: card.postHistoryInstructions,
+    depthPrompt: card.depthPrompt?.prompt || '',
+    mvuInit: deepClone(mvuStatRoot),
+    loreEntries: customLore,
+    greetingPatches: getCardGreetingPatches(card),
+    stageNote: `已载入《${card.name}》完整设定，随时可向主理人提修改或扩写需求`,
+    completion: 85,
+  };
+}
+

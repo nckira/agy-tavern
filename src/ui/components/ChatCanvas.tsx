@@ -17,8 +17,11 @@ import {
   Send,
   Square,
   Trash2,
+  Upload,
+  Wand2,
   X,
 } from 'lucide-react';
+import { CARDMAKER_WORKSHOP_ID } from '../../core/cards/cardTemplates.ts';
 import type {
   CharacterCard,
   ChatSession,
@@ -84,6 +87,9 @@ interface ChatCanvasProps {
   onOpenMvuDrawer?: () => void;
   onNewChat: () => Promise<void>;
   onOpenXRay: () => void;
+  allCards?: CharacterCard[];
+  onLoadCardIntoWorkshop?: (targetCard: CharacterCard) => Promise<void>;
+  onImportFileIntoWorkshop?: (file: File) => Promise<void>;
 }
 
 export const ChatCanvas: React.FC<ChatCanvasProps> = ({
@@ -125,7 +131,14 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
   onOpenMvuDrawer,
   onNewChat,
   onOpenXRay,
+  allCards = [],
+  onLoadCardIntoWorkshop,
+  onImportFileIntoWorkshop,
 }) => {
+  const workshopFileInputRef = useRef<HTMLInputElement | null>(null);
+  const nonWorkshopCards = allCards.filter((c) => c.id !== CARDMAKER_WORKSHOP_ID);
+  const [selectedReloadCardId, setSelectedReloadCardId] = useState<string>('');
+  const [workshopReloadToast, setWorkshopReloadToast] = useState<string>('');
   const feedRef = useRef<HTMLDivElement | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -273,6 +286,89 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Workshop Card Reload & External Import Strip */}
+      {card?.id === CARDMAKER_WORKSHOP_ID && (onLoadCardIntoWorkshop || onImportFileIntoWorkshop) && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '7px 14px',
+            background: 'var(--accent-soft)',
+            borderBottom: '1px solid var(--border-primary)',
+            fontSize: 12,
+          }}
+        >
+          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Wand2 size={13} /> 老卡/外部卡回炉深化：
+          </strong>
+
+          {nonWorkshopCards.length > 0 && onLoadCardIntoWorkshop && (
+            <>
+              <select
+                style={{ fontSize: 12, padding: '3px 7px', maxWidth: 200 }}
+                value={selectedReloadCardId || nonWorkshopCards[0]?.id || ''}
+                onChange={(e) => setSelectedReloadCardId(e.target.value)}
+              >
+                {nonWorkshopCards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={async () => {
+                  const target =
+                    nonWorkshopCards.find((c) => c.id === selectedReloadCardId) ||
+                    nonWorkshopCards[0];
+                  if (!target) return;
+                  await onLoadCardIntoWorkshop(target);
+                  setWorkshopReloadToast(`✅ 已把《${target.name}》全稿灌入工坊蓝图，直接发消息让主理人改吧！`);
+                  setTimeout(() => setWorkshopReloadToast(''), 4500);
+                }}
+              >
+                📥 载入选中卡继续写
+              </button>
+            </>
+          )}
+
+          {onImportFileIntoWorkshop && (
+            <>
+              <input
+                ref={workshopFileInputRef}
+                type="file"
+                accept=".png,.json,image/png,application/json"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  await onImportFileIntoWorkshop(f);
+                  setWorkshopReloadToast(`✅ 已导入外部卡「${f.name}」并灌入工坊蓝图！`);
+                  setTimeout(() => setWorkshopReloadToast(''), 4500);
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => workshopFileInputRef.current?.click()}
+              >
+                <Upload size={12} /> 📂 导入别处下载的 .png / .json 卡进工坊
+              </button>
+            </>
+          )}
+
+          {workshopReloadToast && (
+            <span style={{ color: 'var(--success)', fontWeight: 600 }}>{workshopReloadToast}</span>
+          )}
+        </div>
+      )}
 
       {/* Message Feed */}
       <div className="chat-feed" ref={feedRef}>

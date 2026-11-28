@@ -20,7 +20,10 @@ import { exportCardToV2AndV3 } from '../core/cards/cardNormalizer.ts';
 import {
   CARDMAKER_WORKSHOP_ID,
   compileWorkshopDraftToCard,
+  type CardTemplateId,
 } from '../core/cards/cardTemplates.ts';
+import { decompileCardToWorkshopDraft } from '../core/cards/cardForgeEngine.ts';
+import type { WorkshopMasterId } from '../core/cards/workshopMasters.ts';
 import {
   extractHelperScriptsFromExtensions,
   extractStructuredState,
@@ -358,7 +361,7 @@ export const App: React.FC = () => {
     setMobileView('chat');
   };
 
-  const handleImportCardFile = async (file: File) => {
+  const handleImportCardFile = async (file: File): Promise<CharacterCard | null> => {
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
     let binary = '';
@@ -366,11 +369,77 @@ export const App: React.FC = () => {
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     }
     const base64 = btoa(binary);
-    await bridgeClient.rpc('card.import', {
+    const imported = await bridgeClient.rpc<CharacterCard>('card.import', {
       filename: file.name,
       contentBase64: base64,
     });
     await loadBootstrap();
+    return imported;
+  };
+
+  const handleLoadCardIntoWorkshop = async (
+    targetCard: CharacterCard | undefined,
+    masterId: WorkshopMasterId = 'reina',
+    branchOverride?: CardTemplateId,
+    prefillWish = '',
+  ) => {
+    await updateSettings({ activeCardId: CARDMAKER_WORKSHOP_ID });
+    const refreshed = await bridgeClient.rpc<BootstrapResponse>('bootstrap', {
+      isAuxPane: canHostBridge,
+    });
+    const wkChatId = refreshed.settings.activeChatIdByCard[CARDMAKER_WORKSHOP_ID];
+    const wkChat = refreshed.chats.find((c) => c.id === wkChatId);
+    if (wkChat) {
+      const branch = getActiveBranchUI(wkChat);
+      const leaf = branch[branch.length - 1]?.node;
+      const prevStruct = extractStructuredState(
+        leaf?.variablesSnapshot || {},
+        leaf?.structuredVariables,
+      );
+      const prevDraft =
+        prevStruct.stat_data && typeof prevStruct.stat_data === 'object'
+          ? ((prevStruct.stat_data as Record<string, unknown>).draft as
+              | Record<string, unknown>
+              | undefined)
+          : undefined;
+
+      const nextDraftPatch = targetCard
+        ? {
+            ...decompileCardToWorkshopDraft(targetCard, masterId),
+            ...(branchOverride ? { templateId: branchOverride } : {}),
+          }
+        : {
+            ...(prevDraft || {}),
+            masterId,
+            ...(branchOverride
+              ? {
+                  templateId: branchOverride,
+                  hudEnabled:
+                    branchOverride === 'mvu-rpg-hud' || branchOverride === 'world-sim-ensemble',
+                }
+              : {}),
+          };
+
+      await bridgeClient.rpc('chat.setStructuredVars', {
+        chatId: wkChat.id,
+        merge: false,
+        structuredVariables: {
+          stat_data: {
+            draft: nextDraftPatch,
+          },
+        },
+      });
+    }
+    await loadBootstrap();
+    if (prefillWish.trim()) {
+      setComposerText(prefillWish.trim());
+    } else if (targetCard) {
+      setComposerText(
+        `我把《${targetCard.name}》载入蓝图啦，请先帮我看看现在的人设、开场白和状态栏还有哪些可以继续深化或升级的地方！`,
+      );
+    }
+    setAppMode('play');
+    setMobileView('chat');
   };
 
   const handleSendMessage = async (overrideText?: string) => {
@@ -803,6 +872,7 @@ export const App: React.FC = () => {
           theme={effectiveTheme}
           initialTab={forgeTab}
           onSelectCard={(id) => void handleSelectCard(id)}
+          onImportCardFile={handleImportCardFile}
           onSaveCard={async (card, opts) => {
             const saved = await bridgeClient.rpc<CharacterCard>('card.save', {
               ...(card as unknown as Record<string, unknown>),
@@ -815,48 +885,8 @@ export const App: React.FC = () => {
             }
             return saved;
           }}
-          onJumpToWorkshopChat={async (masterId, branchId, prefillWish) => {
-            await handleSelectCard(CARDMAKER_WORKSHOP_ID);
-            const refreshed = await bridgeClient.rpc<BootstrapResponse>('bootstrap', {
-              isAuxPane: canHostBridge,
-            });
-            const wkChatId = refreshed.settings.activeChatIdByCard[CARDMAKER_WORKSHOP_ID];
-            const wkChat = refreshed.chats.find((c) => c.id === wkChatId);
-            if (wkChat) {
-              const branch = getActiveBranchUI(wkChat);
-              const leaf = branch[branch.length - 1]?.node;
-              const prevStruct = extractStructuredState(
-                leaf?.variablesSnapshot || {},
-                leaf?.structuredVariables,
-              );
-              const prevDraft =
-                prevStruct.stat_data && typeof prevStruct.stat_data === 'object'
-                  ? ((prevStruct.stat_data as Record<string, unknown>).draft as Record<string, unknown> | undefined)
-                  : undefined;
-              await bridgeClient.rpc('chat.setStructuredVars', {
-                chatId: wkChat.id,
-                merge: true,
-                structuredVariables: {
-                  stat_data: {
-                    ...(prevStruct.stat_data && typeof prevStruct.stat_data === 'object'
-                      ? prevStruct.stat_data
-                      : {}),
-                    draft: {
-                      ...(prevDraft || {}),
-                      masterId,
-                      templateId: branchId,
-                      hudEnabled: branchId === 'mvu-rpg-hud' || branchId === 'world-sim-ensemble',
-                    },
-                  },
-                },
-              });
-            }
-            await loadBootstrap();
-            if (prefillWish.trim()) {
-              setComposerText(prefillWish.trim());
-            }
-            setAppMode('play');
-            setMobileView('chat');
+          onJumpToWorkshopChat={async (masterId, branchId, prefillWish, sourceCard) => {
+            await handleLoadCardIntoWorkshop(sourceCard, masterId, branchId, prefillWish);
           }}
         />
       ) : (
@@ -924,6 +954,9 @@ export const App: React.FC = () => {
                 void handleSelectCard(c.id);
                 setForgeTab('prose');
                 setAppMode('forge');
+              }}
+              onSendCardToWorkshop={(c) => {
+                void handleLoadCardIntoWorkshop(c, 'reina');
               }}
               onDeleteCard={async (id) => {
                 await bridgeClient.rpc('card.delete', { id });
@@ -1085,6 +1118,16 @@ export const App: React.FC = () => {
               });
             }}
             onOpenXRay={() => void handleOpenXRay()}
+            allCards={cards}
+            onLoadCardIntoWorkshop={async (targetCard) => {
+              await handleLoadCardIntoWorkshop(targetCard, 'reina');
+            }}
+            onImportFileIntoWorkshop={async (file) => {
+              const imported = await handleImportCardFile(file);
+              if (imported) {
+                await handleLoadCardIntoWorkshop(imported, 'reina');
+              }
+            }}
           />
         </div>
 

@@ -103,7 +103,7 @@ export class TavernDataStore {
   }
 
   private ensureBuiltinWorkshopCard(wasFreshSeed: boolean): void {
-    const markerFile = join(this.dataDir, '.workshop_card_seeded_v3');
+    const markerFile = join(this.dataDir, '.workshop_card_seeded_v4');
     if (existsSync(markerFile)) {
       return;
     }

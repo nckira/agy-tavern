@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Code2,
   Download,
   FlaskConical,
+  FolderOpen,
   HeartHandshake,
   Layers,
   Palette,
@@ -14,6 +15,7 @@ import {
   Sparkles,
   Stethoscope,
   Trash2,
+  Upload,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -68,8 +70,14 @@ export interface CardForgeWorkspaceProps {
   theme: 'dark' | 'light';
   initialTab?: ForgeTabId;
   onSelectCard: (cardId: string) => void;
+  onImportCardFile: (file: File) => Promise<CharacterCard | null>;
   onSaveCard: (card: CharacterCard, opts?: { switchToPlay?: boolean; rebuildStarterChat?: boolean }) => Promise<CharacterCard>;
-  onJumpToWorkshopChat: (masterId: WorkshopMasterId, branchId: CardTemplateId, prefillWish: string) => Promise<void>;
+  onJumpToWorkshopChat: (
+    masterId: WorkshopMasterId,
+    branchId: CardTemplateId,
+    prefillWish: string,
+    sourceCard?: CharacterCard,
+  ) => Promise<void>;
 }
 
 function createFreshBlankCard(templateId: CardTemplateId = 'mvu-rpg-hud', name = '新锻造角色'): CharacterCard {
@@ -87,9 +95,12 @@ export const CardForgeWorkspace: React.FC<CardForgeWorkspaceProps> = ({
   theme,
   initialTab = 'wish',
   onSelectCard,
+  onImportCardFile,
   onSaveCard,
   onJumpToWorkshopChat,
 }) => {
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [lastExportedPath, setLastExportedPath] = useState<string>('');
   const editableCards = useMemo(
     () => cards.filter((c) => c.id !== CARDMAKER_WORKSHOP_ID),
     [cards],
@@ -264,24 +275,46 @@ export const CardForgeWorkspace: React.FC<CardForgeWorkspaceProps> = ({
     }
   };
 
-  const handleExportV3Json = () => {
-    const finalCard = buildFinalizedCardForSave();
-    const { v3 } = exportCardToV2AndV3(finalCard);
-    downloadBlobFile(`${finalCard.name || 'character'}.v3.json`, JSON.stringify(v3, null, 2));
-    flashToast('📦 已导出标准 Chara Card V3 JSON');
+  const handleExportV3Json = async () => {
+    setSaving(true);
+    try {
+      const finalCard = buildFinalizedCardForSave();
+      const saved = await onSaveCard(finalCard, { switchToPlay: false, rebuildStarterChat: false });
+      setDraftCard(deepClone(saved));
+      setDirty(false);
+      const res = await bridgeClient.rpc<{ filePath: string; filename: string }>('card.exportToDisk', {
+        cardId: saved.id,
+        format: 'json',
+      });
+      setLastExportedPath(res.filePath);
+      flashToast(`📦 已导出至 ${res.filePath}`);
+    } catch {
+      const finalCard = buildFinalizedCardForSave();
+      const { v3 } = exportCardToV2AndV3(finalCard);
+      downloadBlobFile(`${finalCard.name || 'character'}.v3.json`, JSON.stringify(v3, null, 2));
+      flashToast('📦 已导出标准 Chara Card V3 JSON');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExportV3Png = async () => {
-    await handleSave(false);
-    const url = bridgeClient.getExportPngUrl(draftCard.id);
-    if (url && bridgeClient.getState().apiBase) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${draftCard.name || 'character'}.png`;
-      a.click();
-      flashToast('🖼️ 已触发 V2/V3 双区块 PNG 角色卡下载');
-    } else {
-      handleExportV3Json();
+    setSaving(true);
+    try {
+      const finalCard = buildFinalizedCardForSave();
+      const saved = await onSaveCard(finalCard, { switchToPlay: false, rebuildStarterChat: true });
+      setDraftCard(deepClone(saved));
+      setDirty(false);
+      const res = await bridgeClient.rpc<{ filePath: string; filename: string }>('card.exportToDisk', {
+        cardId: saved.id,
+        format: 'png',
+      });
+      setLastExportedPath(res.filePath);
+      flashToast(`🖼️ 已导出至 ${res.filePath}`);
+    } catch (err) {
+      flashToast(`❌ 导出失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -660,6 +693,30 @@ export const CardForgeWorkspace: React.FC<CardForgeWorkspaceProps> = ({
             <Plus size={12} /> 新卡胚
           </button>
 
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".png,.json,image/png,application/json"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const imported = await onImportCardFile(f);
+              if (imported) {
+                handleLoadCardIntoForge(imported);
+                flashToast(`📥 已导入《${imported.name}》！可直接改源码、去「老卡急诊」加前端，或点右上送工坊精修`);
+              }
+            }}
+          />
+          <button
+            className="btn btn-xs"
+            onClick={() => importInputRef.current?.click()}
+            title="导入在别处下载的 V2/V3 .png 或 .json 角色卡进来修改或送工坊深化"
+          >
+            <Upload size={12} /> 导入外部卡
+          </button>
+
           <span className="forge-badge" title="常驻人设 + 对话样本 + 常驻蓝灯世界书 Token 估算">
             📏 常驻 ~{dryRunResult.cardBaseTokens.totalPermanent} Tok
           </span>
@@ -688,11 +745,22 @@ export const CardForgeWorkspace: React.FC<CardForgeWorkspaceProps> = ({
 
         <div className="forge-header-right">
           {statusToast && (
-            <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--accent)', fontWeight: 600, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={statusToast}>
               {statusToast}
             </span>
           )}
-          <button className="btn btn-xs" onClick={handleExportV3Json} title="导出标准 Chara Card V3 JSON">
+          {lastExportedPath && (
+            <button
+              type="button"
+              className="btn btn-xs"
+              style={{ borderColor: 'var(--success)', color: 'var(--success)' }}
+              onClick={() => void bridgeClient.rpc('card.revealFile', { filePath: lastExportedPath })}
+              title={`在资源管理器中定位：${lastExportedPath}`}
+            >
+              <FolderOpen size={12} /> 打开导出文件夹
+            </button>
+          )}
+          <button className="btn btn-xs" onClick={() => void handleExportV3Json()} title="导出标准 V3 JSON 到本地 Downloads/AgyTavern导出的角色卡">
             <Download size={12} /> JSON
           </button>
           <button className="btn btn-xs" onClick={() => void handleExportV3Png()} title="导出内嵌 V2/V3 数据的标准角色卡 PNG">
@@ -737,10 +805,17 @@ export const CardForgeWorkspace: React.FC<CardForgeWorkspaceProps> = ({
           type="button"
           className="btn btn-xs"
           style={{ marginLeft: 'auto' }}
-          onClick={() => void onJumpToWorkshopChat(masterId, wishBranch, wishPrompt)}
-          title="切回织梦制卡工坊聊天室，和当前选中的美少女主理人面对面边聊边捏卡"
+          onClick={() =>
+            void onJumpToWorkshopChat(
+              masterId,
+              wishBranch,
+              wishPrompt || `请基于当前已载入的《${draftCard.name}》设定继续深化打磨。`,
+              buildFinalizedCardForSave(),
+            )
+          }
+          title="将当前卡片完整灌回织梦工坊蓝图，让选中的主理人继续深化或改写"
         >
-          <HeartHandshake size={12} /> 去工坊找「{activeMaster.shortName}」陪聊捏卡
+          <HeartHandshake size={12} /> 把《{draftCard.name}》送工坊找「{activeMaster.shortName}」深化
         </button>
       </div>
 

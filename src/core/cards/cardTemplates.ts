@@ -1083,11 +1083,68 @@ export function compileWorkshopDraftToCard(
   const rawLoreEntries = Array.isArray(rawDraft.loreEntries)
     ? rawDraft.loreEntries.filter((x): x is Record<string, unknown> => isPlainObjectTpl(x))
     : [];
-  if (rawLoreEntries.length > 0) {
-    const protocolEntries =
-      hudEnabled && base.characterBook
-        ? base.characterBook.entries.filter((e) => e.constant)
-        : [];
+
+  // Build an accurate MVU sync contract matching the ACTUAL keys in nextMvuInit (never hardcode 角色.好感度 when custom keys are used!)
+  const buildDynamicMvuProtocolEntries = (): Array<Record<string, unknown>> => {
+    if (!nextMvuInit || templateId === 'narrative-v3') return [];
+    const statRoot = isPlainObjectTpl(nextMvuInit.stat_data) ? nextMvuInit.stat_data : nextMvuInit;
+    const sampleLines: string[] = [];
+    for (const [k, v] of Object.entries(statRoot)) {
+      if (k === '$meta' || k === '__mvu_snapshot__' || k === 'draft') continue;
+      if (isPlainObjectTpl(v)) {
+        for (const [subK, subV] of Object.entries(v)) {
+          sampleLines.push(`_.set('stat_data.${k}.${subK}', ${JSON.stringify(subV)});`);
+          if (sampleLines.length >= 4) break;
+        }
+      } else {
+        sampleLines.push(`_.set('stat_data.${k}', ${JSON.stringify(v)});`);
+      }
+      if (sampleLines.length >= 4) break;
+    }
+    const exampleBlock =
+      sampleLines.length > 0
+        ? sampleLines.join('\n')
+        : "_.set('stat_data.角色.好感度', 35);";
+    return [
+      {
+        uid: 1,
+        comment: '核心规则：MVU 动态变量同步契约（常驻）',
+        keys: ['MVU_CONTRACT'],
+        constant: true,
+        position: 'at_depth',
+        depth: 0,
+        role: 'system',
+        order: 300,
+        content: `[MVU 状态更新协议]\n当本轮剧情引发关系、数值、状态、地点或物品变动时，在回复正文末尾${hudTag ? `（<${hudTag} /> 之前）` : ''}输出 <UpdateVariable> 更新对应字段（严禁捏造未定义的新英文键名）：\n<UpdateVariable>\n${exampleBlock}\n</UpdateVariable>${hudTag ? `\n并在整个回复的最后一行独立输出 <${hudTag} />（禁止包裹在代码块内）。` : ''}`,
+      },
+    ];
+  };
+
+  if (rawLoreEntries.length > 0 || parsedMvuInput) {
+    const customHasMvuContract = rawLoreEntries.some(
+      (it) => typeof it.content === 'string' && /<UpdateVariable>/i.test(it.content),
+    );
+    const protocolRaw = customHasMvuContract
+      ? []
+      : parsedMvuInput
+        ? buildDynamicMvuProtocolEntries()
+        : (hudEnabled && base.characterBook
+            ? base.characterBook.entries.filter((e) => e.constant)
+            : []
+          ).map((e, idx) => ({
+            id: e.id,
+            uid: e.uid ?? idx + 1,
+            comment: e.title,
+            keys: e.keys,
+            secondary_keys: e.secondaryKeys,
+            content: e.content,
+            constant: e.constant,
+            position: e.position,
+            depth: e.depth,
+            role: e.role,
+            order: e.order,
+          }));
+
     const customMapped = rawLoreEntries.map((item, idx) => ({
       uid: 100 + idx,
       comment:
@@ -1106,20 +1163,6 @@ export function compileWorkshopDraftToCard(
       depth: typeof item.depth === 'number' ? item.depth : 2,
       role: 'system',
       order: typeof item.order === 'number' ? item.order : 150 - idx,
-    }));
-
-    const protocolRaw = protocolEntries.map((e, idx) => ({
-      id: e.id,
-      uid: e.uid ?? idx + 1,
-      comment: e.title,
-      keys: e.keys,
-      secondary_keys: e.secondaryKeys,
-      content: e.content,
-      constant: e.constant,
-      position: e.position,
-      depth: e.depth,
-      role: e.role,
-      order: e.order,
     }));
 
     nextBook = normalizeLorebook(

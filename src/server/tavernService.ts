@@ -1,4 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import {
   createPlaceholderPng,
   embedCharacterIntoPng,
@@ -2306,6 +2310,50 @@ export class TavernService {
         return {
           dataUrl: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
         };
+      }
+
+      case 'card.exportToDisk': {
+        const cardId = String(payload.cardId || '');
+        const format = payload.format === 'json' ? 'json' : 'png';
+        const card = this.store.getCard(cardId);
+        if (!card) throw new Error(`Card ${cardId} not found`);
+
+        const preferredDownloads = existsSync('D:\\Downloads')
+          ? 'D:\\Downloads'
+          : join(homedir(), 'Downloads');
+        const exportDir = join(preferredDownloads, 'AgyTavern导出的角色卡');
+        mkdirSync(exportDir, { recursive: true });
+
+        const safeTitle =
+          (card.name || 'character').replace(/[\\/:*?"<>|]/g, '_').trim() || 'character';
+
+        if (format === 'json') {
+          const { v3 } = exportCardToV2AndV3(card);
+          const filename = `${safeTitle}.v3.json`;
+          const filePath = resolve(join(exportDir, filename));
+          writeFileSync(filePath, JSON.stringify(v3, null, 2), 'utf-8');
+          return { filePath, dirPath: exportDir, filename };
+        }
+
+        const { filename, bytes } = this.exportCardPng(cardId);
+        const filePath = resolve(join(exportDir, filename));
+        writeFileSync(filePath, bytes);
+        return { filePath, dirPath: exportDir, filename };
+      }
+
+      case 'card.revealFile': {
+        const filePath = String(payload.filePath || '').trim();
+        if (!filePath || !existsSync(filePath)) {
+          throw new Error('目标导出文件不存在');
+        }
+        if (process.platform === 'win32') {
+          const child = spawn('explorer.exe', [`/select,${resolve(filePath)}`], {
+            detached: true,
+            stdio: 'ignore',
+          });
+          child.unref();
+        }
+        return { ok: true };
       }
 
       case 'forge.aiAssist': {
