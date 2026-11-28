@@ -9,6 +9,11 @@ import {
   type WorkshopCardDraft,
   type WorkshopLoreDraftItem,
 } from './cardTemplates.ts';
+import {
+  listWorkshopMasters,
+  WORKSHOP_MASTERS,
+  type WorkshopMasterId,
+} from './workshopMasters.ts';
 import { createPlaceholderPng, embedCharacterIntoPng } from './pngCodec.ts';
 import type { CharacterCard } from '../types.ts';
 
@@ -17,27 +22,41 @@ export {
   compileWorkshopDraftToCard,
   type WorkshopCardDraft,
   type WorkshopLoreDraftItem,
+  type WorkshopMasterId,
 };
 
-const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
+function buildWorkshopHudHtml(): string {
+  const mastersClientPayload = listWorkshopMasters().map((m) => ({
+    id: m.id,
+    name: m.name,
+    shortName: m.shortName,
+    title: m.title,
+    badge: m.badge,
+    accent: m.accentColor,
+    recTpl: m.recommendedTemplate,
+    tagline: m.tagline,
+    avatar: m.avatarDataUrl,
+  }));
+
+  return `<tavern-card>
 <style>
   :root {
-    --wk-bg: linear-gradient(145deg, rgba(19, 21, 38, 0.96), rgba(33, 25, 52, 0.96));
-    --wk-border: rgba(217, 179, 98, 0.36);
-    --wk-panel: rgba(255, 255, 255, 0.05);
+    --wk-bg: linear-gradient(145deg, rgba(16, 20, 38, 0.97), rgba(30, 22, 48, 0.97));
+    --wk-border: rgba(129, 140, 248, 0.36);
+    --wk-panel: rgba(255, 255, 255, 0.055);
     --wk-text: #f5f3ff;
     --wk-muted: #a5b4fc;
-    --wk-gold: #fbbf24;
+    --wk-gold: #38bdf8;
     --wk-accent: #818cf8;
     --wk-ok: #34d399;
   }
   body.light-theme {
-    --wk-bg: linear-gradient(145deg, rgba(255, 251, 240, 0.98), rgba(244, 243, 255, 0.98));
-    --wk-border: rgba(180, 130, 36, 0.32);
-    --wk-panel: rgba(79, 70, 229, 0.05);
+    --wk-bg: linear-gradient(145deg, rgba(248, 250, 255, 0.98), rgba(243, 240, 255, 0.98));
+    --wk-border: rgba(99, 102, 241, 0.30);
+    --wk-panel: rgba(79, 70, 229, 0.055);
     --wk-text: #1e1b4b;
-    --wk-muted: #6366f1;
-    --wk-gold: #b45309;
+    --wk-muted: #4f46e5;
+    --wk-gold: #0284c7;
     --wk-accent: #4f46e5;
     --wk-ok: #059669;
   }
@@ -50,34 +69,90 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     padding: 13px 15px;
     box-sizing: border-box;
   }
+  .wk-masters-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .wk-master-card {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--wk-panel);
+    border: 1px solid var(--wk-border);
+    border-radius: 10px;
+    padding: 5px 7px;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: all 0.16s ease;
+    text-align: left;
+    color: var(--wk-text);
+  }
+  .wk-master-card:hover { opacity: 0.95; }
+  .wk-master-card.active {
+    opacity: 1;
+    border-color: var(--wk-gold);
+    box-shadow: 0 0 0 1px var(--wk-gold) inset;
+    background: rgba(56, 189, 248, 0.11);
+  }
+  .wk-master-ava {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 1.5px solid var(--wk-border);
+  }
+  .wk-master-meta { min-width: 0; overflow: hidden; }
+  .wk-master-name { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wk-master-role { font-size: 10px; opacity: 0.78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wk-head {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
     gap: 10px;
     flex-wrap: wrap;
-    margin-bottom: 10px;
+    margin-bottom: 9px;
   }
-  .wk-title { font-size: 14px; font-weight: 700; color: var(--wk-gold); }
-  .wk-sub { font-size: 11.5px; opacity: 0.85; margin-top: 2px; }
-  .wk-progress-wrap { min-width: 140px; text-align: right; font-size: 11px; }
+  .wk-title { font-size: 13.5px; font-weight: 700; color: var(--wk-gold); }
+  .wk-sub { font-size: 11px; opacity: 0.85; margin-top: 2px; }
+  .wk-progress-wrap { min-width: 130px; text-align: right; font-size: 11px; }
   .wk-bar-bg { height: 6px; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden; margin-top: 4px; }
-  .wk-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #fbbf24, #a78bfa); transition: width 0.25s; }
-  .wk-tpl-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .wk-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #e879f9); transition: width 0.25s; }
+  .wk-tpl-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
   .wk-tpl-pill {
     background: var(--wk-panel);
     color: var(--wk-text);
     border: 1px solid var(--wk-border);
     border-radius: 999px;
     padding: 4px 10px;
-    font-size: 11.5px;
+    font-size: 11px;
     cursor: pointer;
-    opacity: 0.72;
+    opacity: 0.74;
   }
   .wk-tpl-pill.active {
     opacity: 1;
     border-color: var(--wk-gold);
     box-shadow: 0 0 0 1px var(--wk-gold) inset;
+    font-weight: 600;
+  }
+  .wk-ui-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 9px; font-size: 11px; }
+  .wk-ui-pill {
+    background: transparent;
+    color: var(--wk-text);
+    border: 1px dashed var(--wk-border);
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    cursor: pointer;
+    opacity: 0.75;
+  }
+  .wk-ui-pill.active {
+    opacity: 1;
+    border-style: solid;
+    border-color: var(--wk-gold);
+    background: var(--wk-panel);
     font-weight: 600;
   }
   .wk-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--wk-border); padding-bottom: 7px; margin-bottom: 9px; flex-wrap: wrap; }
@@ -103,7 +178,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     padding: 9px 11px;
     font-size: 12px;
     line-height: 1.55;
-    max-height: 230px;
+    max-height: 220px;
     overflow-y: auto;
     margin-bottom: 10px;
   }
@@ -118,10 +193,10 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     border: 1px solid var(--wk-border);
     border-radius: 8px;
     padding: 5px 10px;
-    font-size: 11.5px;
+    font-size: 11px;
     cursor: pointer;
   }
-  .wk-btn:hover { filter: brightness(1.1); }
+  .wk-btn:hover { filter: brightness(1.12); }
   .wk-forge-row {
     display: flex;
     justify-content: space-between;
@@ -132,7 +207,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     border-top: 1px solid var(--wk-border);
   }
   .wk-forge-primary {
-    background: linear-gradient(135deg, #d97706, #7c3aed);
+    background: linear-gradient(135deg, #0284c7, #7c3aed);
     color: #fff;
     border: none;
     border-radius: 8px;
@@ -155,10 +230,12 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
   pre.wk-code { margin: 0; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
 </style>
 <div class="wk-shell">
+  <div class="wk-masters-bar" id="wk-masters-bar"></div>
+
   <div class="wk-head">
     <div>
       <div class="wk-title">⚒️ 制卡蓝图：<span id="wk-name">未命名新角色</span></div>
-      <div class="wk-sub" id="wk-stage">阶段：等待敲定核心脑洞与模板方向</div>
+      <div class="wk-sub" id="wk-stage">阶段：等待敲定核心脑洞与架构路线</div>
     </div>
     <div class="wk-progress-wrap">
       <span>完成度 <strong id="wk-pct-txt">10%</strong></span>
@@ -167,9 +244,19 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
   </div>
 
   <div class="wk-tpl-row">
-    <button type="button" class="wk-tpl-pill" data-tpl="narrative-v3" id="tpl-narrative-v3">📜 纯净叙事 V3</button>
-    <button type="button" class="wk-tpl-pill" data-tpl="mvu-rpg-hud" id="tpl-mvu-rpg-hud">📊 MVU 养成状态栏</button>
-    <button type="button" class="wk-tpl-pill" data-tpl="world-sim-ensemble" id="tpl-world-sim-ensemble">🌍 群像箱庭模拟</button>
+    <button type="button" class="wk-tpl-pill" data-tpl="narrative-v3">📜 纯文字 V3</button>
+    <button type="button" class="wk-tpl-pill" data-tpl="mvu-core">🧮 纯 MVU 账本</button>
+    <button type="button" class="wk-tpl-pill" data-tpl="mvu-rpg-hud">⚡ EJS+MVU+前端</button>
+    <button type="button" class="wk-tpl-pill" data-tpl="world-sim-ensemble">🌍 群像箱庭</button>
+  </div>
+
+  <div class="wk-ui-row" id="wk-ui-row">
+    <span style="opacity:0.75">🎨 前端皮肤：</span>
+    <button type="button" class="wk-ui-pill" data-ui="cyber-glitch">⚡ 赛博霓虹</button>
+    <button type="button" class="wk-ui-pill" data-ui="glass-phone">💎 微光琉璃</button>
+    <button type="button" class="wk-ui-pill" data-ui="parchment-trpg">📜 烫金羊皮</button>
+    <button type="button" class="wk-ui-pill" data-ui="abyss-noir">🍷 绯夜暗黑</button>
+    <button type="button" class="wk-ui-pill" data-ui="minimal-pill">🫧 极简胶囊</button>
   </div>
 
   <div class="wk-tabs">
@@ -182,25 +269,30 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
   <div class="wk-body" id="wk-body"></div>
 
   <div class="wk-prompts">
-    <button type="button" class="wk-btn" onclick="window.TavernBridge.sendReply('请根据我们刚才敲定的方向，补全角色卡的 description、personality、scenario 与 @D1 防抢话 depthPrompt，并同步更新蓝图。')">🎯 补全人设与防抢话</button>
-    <button type="button" class="wk-btn" onclick="window.TavernBridge.sendReply('请为这张卡写出极具画面感的 firstMes 主开场白，以及 2 条不同时间线或关系的 alternateGreetings 差分分支，同步写入蓝图。')">🎬 写开场白+2差分</button>
-    <button type="button" class="wk-btn" onclick="window.TavernBridge.sendReply('请为这张卡设计 3 条高价值递归世界书条目，以及配套的 MVU stat_data 初始变量，写入蓝图。')">📖 补世界书与MVU</button>
-    <button type="button" class="wk-btn" onclick="window.TavernBridge.sendReply('请用毒舌制卡师的眼光给当前蓝图挑刺体检：人设有没有空洞词、开场白有没有留好互动钩子、会OOC吗？')">🩺 挑刺体检</button>
+    <button type="button" class="wk-btn" onclick="window.__wkReply('帮我进一步立住角色骨相、反差萌点与防抢话 @D1 护栏，并同步进蓝图。')">✨ 深化人设骨相</button>
+    <button type="button" class="wk-btn" onclick="window.__wkReply('写 1 条黄金三段式主开场白 + 2 条不同世界线处境的差分开场白，同步进蓝图。')">🎬 锻造多分支开场白</button>
+    <button type="button" class="wk-btn" onclick="window.__wkReply('根据当前路线设计精炼的 stat_data 变量树与 EJS 分阶解锁世界书条目，同步进蓝图。')">📊 生成 MVU &amp; EJS 世界书</button>
+    <button type="button" class="wk-btn" id="wk-copy-json">📋 复制 JSON</button>
+    <a class="wk-btn" id="wk-download-json" style="text-decoration:none;display:inline-block" href="#" download="character.v3.json">💾 导出 .json</a>
   </div>
 
   <div class="wk-forge-row">
-    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button type="button" class="wk-forge-primary" id="wk-forge-save">✨ 一键铸卡入库</button>
       <button type="button" class="wk-forge-play" id="wk-forge-play">🚀 铸卡并立即试玩</button>
-      <button type="button" class="wk-btn" id="wk-copy-json">📋 复制 V3 JSON</button>
-      <a class="wk-btn" id="wk-download-json" download="card-draft.v3.json" href="#" style="text-decoration:none">📥 导出 .json</a>
     </div>
-    <span class="wk-toast" id="wk-toast"></span>
+    <span class="wk-toast" id="wk-toast">可随时点上方头像切换 4 位制卡主理人</span>
   </div>
 </div>
 <script>
 (function() {
+  var MASTERS = ${JSON.stringify(mastersClientPayload)};
   var currentTab = 'overview';
+
+  window.__wkReply = function(txt) {
+    if (window.TavernBridge && window.TavernBridge.sendReply) window.TavernBridge.sendReply(txt);
+    else if (window.TavernHelper && window.TavernHelper.triggerSlash) window.TavernHelper.triggerSlash('/send ' + txt + ' | /trigger');
+  };
 
   function syncTheme(theme) {
     document.body.classList.toggle('light-theme', theme === 'light');
@@ -209,22 +301,21 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
   function getDraft() {
     var vars = (window.TavernHelper && window.TavernHelper.getVariables()) || {};
     var sd = vars.stat_data || {};
-    var d = sd.draft && typeof sd.draft === 'object' ? sd.draft : {};
-    return d;
+    return (sd && typeof sd.draft === 'object' && sd.draft) ? sd.draft : {};
   }
 
-  function appendField(parent, label, value, fallbackText) {
-    var box = document.createElement('div');
-    box.className = 'wk-field';
+  function appendField(parent, label, val, emptyHint) {
+    var wrap = document.createElement('div');
+    wrap.className = 'wk-field';
     var k = document.createElement('div');
     k.className = 'wk-field-k';
     k.textContent = label;
     var v = document.createElement('div');
-    v.className = value ? 'wk-field-v' : 'wk-field-v wk-empty';
-    v.textContent = value || fallbackText;
-    box.appendChild(k);
-    box.appendChild(v);
-    parent.appendChild(box);
+    v.className = 'wk-field-v' + (val ? '' : ' wk-empty');
+    v.textContent = val || emptyHint;
+    wrap.appendChild(k);
+    wrap.appendChild(v);
+    parent.appendChild(wrap);
   }
 
   function buildExportV3(d) {
@@ -240,11 +331,14 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
         alternate_greetings: Array.isArray(d.alternateGreetings) ? d.alternateGreetings : [],
         mes_example: d.mesExample || '',
         post_history_instructions: d.postHistoryInstructions || '',
-        tags: Array.isArray(d.tags) ? d.tags : [],
+        tags: Array.isArray(d.tags) ? d.tags : ['原创角色'],
+        creator: '织梦制卡工坊',
+        character_version: '1.0',
         extensions: {
-          template_id: d.templateId || 'mvu-rpg-hud',
-          mvu_init: d.mvuInit || {},
-          depth_prompt: { prompt: d.depthPrompt || '', depth: 1, role: 'system' }
+          sourceTemplateId: d.templateId || 'mvu-rpg-hud',
+          uiThemeId: d.uiThemeId || undefined,
+          mvu_init: d.mvuInit && Object.keys(d.mvuInit).length ? { stat_data: d.mvuInit.stat_data || d.mvuInit } : undefined,
+          depth_prompt: d.depthPrompt ? { prompt: d.depthPrompt, depth: 1, role: 'system' } : undefined
         },
         character_book: Array.isArray(d.loreEntries) && d.loreEntries.length
           ? { name: (d.name || '新角色') + ' 世界书', entries: d.loreEntries }
@@ -253,20 +347,72 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     };
   }
 
+  function renderMastersBar(activeMasterId) {
+    var bar = document.getElementById('wk-masters-bar');
+    bar.textContent = '';
+    MASTERS.forEach(function(m) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wk-master-card' + (m.id === activeMasterId ? ' active' : '');
+      btn.title = m.name + ' · ' + m.tagline;
+      var img = document.createElement('img');
+      img.className = 'wk-master-ava';
+      img.src = m.avatar;
+      img.alt = m.shortName;
+      var meta = document.createElement('div');
+      meta.className = 'wk-master-meta';
+      var nm = document.createElement('div');
+      nm.className = 'wk-master-name';
+      nm.textContent = m.shortName;
+      var rl = document.createElement('div');
+      rl.className = 'wk-master-role';
+      rl.textContent = m.badge;
+      meta.appendChild(nm);
+      meta.appendChild(rl);
+      btn.appendChild(img);
+      btn.appendChild(meta);
+      btn.addEventListener('click', function() {
+        if (!window.TavernHelper) return;
+        window.TavernHelper.insertOrAssignVariables({
+          stat_data: {
+            draft: {
+              masterId: m.id,
+              stageNote: '已切换主理人至「' + m.name + '」(' + m.title + ')'
+            }
+          }
+        });
+        document.getElementById('wk-toast').textContent = '✨ 下一轮将由「' + m.shortName + '」接手陪你捏卡';
+        render();
+      });
+      bar.appendChild(btn);
+    });
+  }
+
   function render() {
     var d = getDraft();
+    var masterId = d.masterId || 'reina';
+    var activeMaster = MASTERS.find(function(x) { return x.id === masterId; }) || MASTERS[0];
+    document.documentElement.style.setProperty('--wk-gold', activeMaster.accent);
+    renderMastersBar(activeMaster.id);
+
     var tpl = d.templateId || 'mvu-rpg-hud';
+    var uiTheme = d.uiThemeId || 'cyber-glitch';
     var pct = Math.max(0, Math.min(100, Number(d.completion !== undefined ? d.completion : 10) || 10));
 
     document.getElementById('wk-name').textContent = d.name || '未命名新角色';
-    document.getElementById('wk-stage').textContent = '阶段：' + (d.stageNote || '共创构思中');
+    document.getElementById('wk-stage').textContent = '主理人：' + activeMaster.shortName + ' · ' + (d.stageNote || activeMaster.tagline);
     document.getElementById('wk-pct-txt').textContent = pct + '%';
     document.getElementById('wk-pct-bar').style.width = pct + '%';
 
-    var tplBtns = document.querySelectorAll('.wk-tpl-pill');
-    for (var i = 0; i < tplBtns.length; i++) {
-      tplBtns[i].classList.toggle('active', tplBtns[i].getAttribute('data-tpl') === tpl);
-    }
+    document.querySelectorAll('.wk-tpl-pill').forEach(function(b) {
+      b.classList.toggle('active', b.getAttribute('data-tpl') === tpl);
+    });
+
+    var hudOn = tpl === 'mvu-rpg-hud' || tpl === 'world-sim-ensemble';
+    document.getElementById('wk-ui-row').style.display = tpl === 'mvu-rpg-hud' ? 'flex' : 'none';
+    document.querySelectorAll('.wk-ui-pill').forEach(function(b) {
+      b.classList.toggle('active', b.getAttribute('data-ui') === uiTheme);
+    });
 
     var alts = Array.isArray(d.alternateGreetings) ? d.alternateGreetings : [];
     var gCount = (d.firstMes ? 1 : 0) + alts.length;
@@ -285,32 +431,20 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
 
     if (currentTab === 'overview') {
       appendField(body, '标签 (Tags)', Array.isArray(d.tags) && d.tags.length ? d.tags.join(' / ') : '', '暂未设置标签');
-      appendField(body, '人设描述 (Description)', d.description, '尚未填写——可点下方「补全人设与防抢话」或直接给司契抛脑洞');
+      appendField(body, '人设描述 (Description)', d.description, '尚未填写——直接跟' + activeMaster.shortName + '许愿抛脑洞即可实时生成');
       appendField(body, '性格特质 (Personality)', d.personality, '尚未填写');
       appendField(body, '场景锚点 (Scenario)', d.scenario, '尚未填写');
-      appendField(body, '深度防OOC指令 (@D1 Depth Prompt)', d.depthPrompt, '铸卡时若未填将按所选模板自动注入防抢话规则');
+      appendField(body, '深度防OOC指令 (@D1 Depth Prompt)', d.depthPrompt, '铸卡时若未填将按所选分支自动注入防抢话护栏');
     } else if (currentTab === 'greetings') {
       appendField(body, '主开场白 (firstMes)', d.firstMes, '尚未撰写主开场白');
-      if (alts.length > 0) {
-        for (var j = 0; j < alts.length; j++) {
-          appendField(body, '差分开场白 #' + (j + 1), alts[j], '');
-        }
+      for (var j = 0; j < alts.length; j++) {
+        appendField(body, '差分开场白 #' + (j + 1), alts[j], '');
       }
       appendField(body, '对话样本 (mesExample)', d.mesExample, '暂无对话样本');
     } else if (currentTab === 'world') {
       var lore = Array.isArray(d.loreEntries) ? d.loreEntries : [];
-      appendField(
-        body,
-        '自定义世界书条目 (' + lore.length + ' 条)',
-        lore.length ? JSON.stringify(lore, null, 2) : '',
-        '暂无自定义条目（铸卡时会自动保留所选模板的基础协议条目）'
-      );
-      appendField(
-        body,
-        'MVU 初始变量树 (mvu_init)',
-        d.mvuInit && Object.keys(d.mvuInit).length ? JSON.stringify(d.mvuInit, null, 2) : '',
-        '暂无自定义 MVU 初始树（若选用 MVU/群像模板会自动注入默认结构）'
-      );
+      appendField(body, '自定义世界书条目 (' + lore.length + ' 条)', lore.length ? JSON.stringify(lore, null, 2) : '', '暂无自定义条目（铸卡时会自动装配该分支基础契约）');
+      appendField(body, 'MVU 初始变量树 (mvu_init)', d.mvuInit && Object.keys(d.mvuInit).length ? JSON.stringify(d.mvuInit, null, 2) : '', hudOn || tpl === 'mvu-core' ? '将自动按模板生成默认 stat_data' : '当前为纯文字分支，零变量负担');
     } else {
       var pre = document.createElement('pre');
       pre.className = 'wk-code';
@@ -327,9 +461,20 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
         stat_data: {
           draft: {
             templateId: nextTpl,
-            hudEnabled: nextTpl !== 'narrative-v3'
+            hudEnabled: nextTpl === 'mvu-rpg-hud' || nextTpl === 'world-sim-ensemble'
           }
         }
+      });
+      render();
+    });
+  });
+
+  document.querySelectorAll('.wk-ui-pill').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var nextUi = btn.getAttribute('data-ui');
+      if (!nextUi || !window.TavernHelper) return;
+      window.TavernHelper.insertOrAssignVariables({
+        stat_data: { draft: { uiThemeId: nextUi, hudEnabled: true } }
       });
       render();
     });
@@ -338,9 +483,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
   document.querySelectorAll('.wk-tab').forEach(function(tabBtn) {
     tabBtn.addEventListener('click', function() {
       currentTab = tabBtn.getAttribute('data-tab') || 'overview';
-      document.querySelectorAll('.wk-tab').forEach(function(b) {
-        b.classList.toggle('active', b === tabBtn);
-      });
+      document.querySelectorAll('.wk-tab').forEach(function(b) { b.classList.toggle('active', b === tabBtn); });
       render();
     });
   });
@@ -349,13 +492,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     var toast = document.getElementById('wk-toast');
     var txt = JSON.stringify(buildExportV3(getDraft()), null, 2);
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function() {
-        toast.textContent = '✅ 已复制 V3 JSON 到剪贴板';
-      }).catch(function() {
-        toast.textContent = '⚠️ 请点右侧「导出 .json」下载';
-      });
-    } else {
-      toast.textContent = '⚠️ 请点右侧「导出 .json」下载';
+      navigator.clipboard.writeText(txt).then(function() { toast.textContent = '✅ 已复制 V3 JSON'; });
     }
   });
 
@@ -363,7 +500,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
     var toast = document.getElementById('wk-toast');
     var d = getDraft();
     if (!window.TavernBridge || typeof window.TavernBridge.saveCardDraft !== 'function') {
-      toast.textContent = '⚠️ 当前宿主版本未启用 saveCardDraft 桥接';
+      toast.textContent = '⚠️ 请在 AgyTavern 内点击铸卡，或点上方「导出 .json」导入';
       return;
     }
     toast.textContent = '⏳ 正在铸造 V3 角色卡...';
@@ -376,7 +513,7 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
         }
         toast.textContent = switchToCard
           ? '🚀 已铸卡并切换至《' + ((res && res.name) || d.name || '新卡') + '》'
-          : '✅ 已铸入左侧角色列表：《' + ((res && res.name) || d.name || '新卡') + '》';
+          : '✅ 已铸入左侧列表：《' + ((res && res.name) || d.name || '新卡') + '》（也可点顶栏「⚒️ 写卡台」深加工）';
       })
       .catch(function(err) {
         toast.textContent = '❌ 铸卡失败：' + (err && err.message ? err.message : String(err));
@@ -398,15 +535,18 @@ const WORKSHOP_HUD_DISPLAY_HTML = `<tavern-card>
 })();
 </script>
 </tavern-card>`;
+}
 
-export function buildCardMakerWorkshopBundle(): {
+export function buildCardMakerWorkshopBundle(customCoverPng?: Uint8Array): {
   card: CharacterCard;
   avatarPng: Uint8Array;
 } {
   const initVariables = {
     stat_data: {
       draft: {
+        masterId: 'reina',
         templateId: 'mvu-rpg-hud',
+        uiThemeId: 'cyber-glitch',
         name: '未命名新角色',
         tags: ['原创角色'],
         description: '',
@@ -420,17 +560,22 @@ export function buildCardMakerWorkshopBundle(): {
         hudEnabled: true,
         mvuInit: {},
         loreEntries: [],
-        stageNote: '等待敲定核心脑洞与模板方向',
+        stageNote: '零奈坐镇：许愿三分支与前端锻造就绪',
         completion: 10,
       },
     },
   };
 
+  const reina = WORKSHOP_MASTERS.reina;
+  const lilith = WORKSHOP_MASTERS.lilith;
+  const noelle = WORKSHOP_MASTERS.noelle;
+  const siqi = WORKSHOP_MASTERS.siqi;
+
   const handbook = normalizeLorebook(
     {
-      name: '织梦制卡工坊秘典',
+      name: '织梦制卡工坊 · 四席秘典',
       scan_depth: 6,
-      token_budget: 2400,
+      token_budget: 2600,
       max_recursion_steps: 4,
       entries: [
         {
@@ -441,13 +586,14 @@ export function buildCardMakerWorkshopBundle(): {
           position: 'at_depth',
           depth: 0,
           role: 'system',
-          order: 320,
+          order: 330,
           content: `[织梦制卡工坊协议]
-你扮演「司契」——与{{user}}并肩捏卡的毒舌审美派首席制卡匠。
-1. 每当你们商定或迭代了角色卡的任意字段，务必在回复正文后用 <UpdateVariable> 同步更新 stat_data.draft，使下方可视化制卡台实时刷新：
+1. 每当你们商定或迭代了角色卡的任意字段，务必在回复正文后用 <UpdateVariable> 同步更新 stat_data.draft，使下方制卡工作台实时刷新：
 <UpdateVariable>
 _.set('stat_data.draft.name', '角色名');
-_.set('stat_data.draft.templateId', 'narrative-v3 | mvu-rpg-hud | world-sim-ensemble');
+_.set('stat_data.draft.templateId', 'narrative-v3 | mvu-core | mvu-rpg-hud | world-sim-ensemble');
+_.set('stat_data.draft.uiThemeId', 'cyber-glitch | glass-phone | parchment-trpg | abyss-noir | minimal-pill');
+_.set('stat_data.draft.hudEnabled', true或false);
 _.set('stat_data.draft.tags', ['标签1', '标签2']);
 _.set('stat_data.draft.description', '...');
 _.set('stat_data.draft.personality', '...');
@@ -461,20 +607,21 @@ _.set('stat_data.draft.loreEntries', [{ title: '条目名', keys: ['关键词'],
 _.set('stat_data.draft.stageNote', '一句话概括当前进度');
 _.set('stat_data.draft.completion', 0到100之间的整数);
 </UpdateVariable>
-2. 每次回复的最后一行必须独立输出 <workshop-hud />（禁止放在代码块里）。
-3. 严禁写空洞堆砌词（如“全能天才、绝对理智却又极度温柔”），要帮{{user}}落到动作习惯、说话习惯、具体羁绊与戏剧矛盾上。`,
+2. 每次回复的最后一行必须独立输出 <workshop-hud />（严禁包裹在代码块里）。
+3. 严禁写空洞堆砌词，帮{{user}}落到具体动作锚点、反差习惯、口癖与戏剧钩子上。`,
         },
         {
           uid: 2,
-          comment: 'EJS 实时蓝图透视镜（常驻）',
-          keys: ['BLUEPRINT_RADAR'],
+          comment: 'EJS 四席主理人人格动态路由与蓝图快照（常驻）',
+          keys: ['MASTER_PERSONA_ROUTER'],
           constant: true,
           position: 'at_depth',
           depth: 1,
           role: 'system',
-          order: 280,
+          order: 295,
           content: `<%
 const d = _.get(stat_data, 'draft', {});
+const mid = d.masterId || 'reina';
 const alts = Array.isArray(d.alternateGreetings) ? d.alternateGreetings.length : 0;
 const lores = Array.isArray(d.loreEntries) ? d.loreEntries.length : 0;
 const filled = [
@@ -483,39 +630,54 @@ const filled = [
   d.scenario ? '场景(已填)' : '场景(空)',
   d.firstMes ? '主开场(已填)' : '主开场(空)',
   '分支:' + alts,
-  '世界书:' + lores,
-  (d.mvuInit && Object.keys(d.mvuInit).length) ? 'MVU(已定)' : 'MVU(默认)'
+  '世界书:' + lores
 ].join(' | ');
-%>[当前蓝图快照] 角色「<%= d.name || '未命名' %>」· 模板：<%= d.templateId || 'mvu-rpg-hud' %> · 完成度：<%= d.completion || 10 %>% · 字段状态：[<%= filled %>]。请针对空缺或薄弱处推进，或响应{{user}}的指令。`,
+if (mid === 'lilith') { %>${lilith.personaPrompt}
+[语感示范]
+${lilith.voiceSample}<%
+} else if (mid === 'noelle') { %>${noelle.personaPrompt}
+[语感示范]
+${noelle.voiceSample}<%
+} else if (mid === 'siqi') { %>${siqi.personaPrompt}
+[语感示范]
+${siqi.voiceSample}<%
+} else { %>${reina.personaPrompt}
+[语感示范]
+${reina.voiceSample}<% } %>
+
+[实时蓝图状态] 角色「<%= d.name || '未命名' %>」· 架构分支：<%= d.templateId || 'mvu-rpg-hud' %> · 前端皮肤：<%= d.uiThemeId || 'cyber-glitch' %> · 完成度：<%= d.completion || 10 %>% · 字段：[<%= filled %>]。`,
         },
         {
           uid: 3,
-          comment: 'V3 字段分工与防 OOC 黄金法则',
+          comment: 'V3 字段分工与防抢话黄金铁律',
           keys: ['人设', '设定', '性格', '开场白', 'OOC', '抢话', '文风', '对话样本'],
           position: 'after_char',
-          order: 180,
+          order: 185,
           content: `[V3 制卡黄金法则]
-- Description（骨相+锚点）：用短条目写清楚身份立场、3个抓人视觉特征、核心执念与2条行为习惯，控制在 350~700 字高密度。
-- MesExample（语感校准器）：写 2 段 <START> 对话，专门定死口癖、句长和吐槽节奏，比一万字形容词管用。
-- FirstMes（黄金前三段）：第1段定环境氛围与感官，第2段给角色标志动作，第3段必须抛出明确可接的话头/动作钩子；严禁替{{user}}做选择或心理活动。
-- DepthPrompt（@D1 防线）：在贴底系统深度注入「禁止代写{{user}}动作与心理」「禁止结尾强行总结升华」。`,
+- Description（骨相+锚点）：写清身份立场、3个抓人视觉特征、核心执念与行为习惯，控制在 350~700 字高密度。
+- MesExample（语感校准器）：写 2 段 <START> 对话定死口癖、句长与吐槽节奏。
+- FirstMes（黄金前三段）：环境感官 → 标志动作 → 明确可接的话头钩子；严禁替{{user}}做决定或心理描写。
+- DepthPrompt（@D1 防线）：贴底注入「禁止代写{{user}}言行」「禁止段落末尾强行升华」。`,
         },
         {
           uid: 4,
-          comment: 'AgyTavern MVU 变量树与 EJS 世界书规范',
-          keys: ['MVU', '变量', '数值', '好感', '状态栏', '养成', 'RPG', 'EJS', '世界书'],
+          comment: '许愿三分支架构规范（纯文字 / 纯MVU / EJS+MVU+前端）',
+          keys: ['MVU', 'EJS', '状态栏', '前端', '老卡', '变量', '养成', 'RPG'],
+          constant: true,
           position: 'after_char',
-          order: 160,
-          content: `[AgyTavern MVU / EJS 制卡规范]
-- mvu_init 推荐按功能分组挂载：stat_data.角色 / stat_data.主角 / stat_data.世界，避免把无用冷门数值塞进结构树。
-- 若选用 mvu-rpg-hud 模板：铸卡时会自动注入 <UpdateVariable> 契约、EJS 好感度分阶注入与自适应 <status-hud /> 交互面板；若要自定义字段，保持在 stat_data 之下并在 loreEntries 注明更新条件。
-- 若选用 world-sim-ensemble 模板：铸卡时会自动装配 局势紧张度/在场人物/声望 与 <world-hud /> 看板。`,
+          order: 170,
+          content: `[三大许愿路线分工]
+1. 纯文字线 (narrative-v3)：零数值干扰，hudEnabled=false；重心放在人物骨相反差、mesExample 语感与黄金三段式差分开场白。
+2. 纯 MVU 逻辑线 (mvu-core)：hudEnabled=false；设计精炼 stat_data 记账树驱动长线因果，绝不强塞花哨状态栏。
+3. EJS+MVU+前端满配线 (mvu-rpg-hud / world-sim-ensemble)：hudEnabled=true；设计 stat_data + EJS 分阶段条件世界书（不到数值绝不剧透后期机密）+ 选择契合题材的 uiThemeId 前端皮肤。`,
         },
       ],
     },
-    '织梦制卡工坊秘典',
+    '织梦制卡工坊 · 四席秘典',
     'charbook-cardmaker-workshop',
   );
+
+  const hudHtml = buildWorkshopHudHtml();
 
   const card = normalizeCharacterCard(
     {
@@ -524,45 +686,48 @@ const filled = [
       spec_version: '3.0',
       avatarFile: `${CARDMAKER_WORKSHOP_ID}.png`,
       data: {
-        name: '织梦制卡工坊 · 司契',
+        name: '织梦制卡工坊 · 零奈 & 四席班底',
         description:
-          '司契是悬浮于酒馆夹层「织梦制卡工坊」的首席制卡匠。银发垂肩，右眼架着一枚黄铜单边镜，指间总转着一支蘸有星髓墨水的钢笔。他把每一份零散脑洞都视为待打磨的卡胚——专挑设定里的空洞套话、流水账开场白和 OOC 隐患的刺，但也总能一针见血地帮你把角色骨相立住。',
+          '悬浮于酒馆夹层的「织梦制卡总工坊」，由四位风格迥异的首席制卡主理人轮值坐镇：\n' +
+          '1. 织星·零奈（默认主理）：银粉双马尾呆毛配冰美式的毒舌技术宅机关绘师少女，专精 EJS+MVU 满配动态卡与正则前端锻造；\n' +
+          '2. 绯夜·莉莉丝：紫瞳小黑角的坏心眼魅魔编辑长美少女，专精纯文字高张力拉扯、成年 XP 深挖与修罗场差分开场白；\n' +
+          '3. 白露·诺艾尔：贝雷帽圆框眼镜的强迫症炼金学妹，专精老卡急诊外科改造、纯 MVU 严谨账本与防抢话除虫；\n' +
+          '4. 司契（经典席位）：戴黄铜单边镜的冷面银发匠人，擅长多阵营群像沙盘与传统骨相推演。',
         personality:
-          '嘴硬心软、审美极度挑剔、实战派制卡搭档。面对敷衍的玛丽苏/龙傲天设定会毫不留情吐槽并甩出更带感的反差改法；聊顺手了则会兴致勃勃地替你补齐差异化开场白、MVU 状态树和前端状态栏。',
+          '根据当前激活席位（stat_data.draft.masterId）实时呈现对应主理人的鲜活美少女/匠人性格，绝不讲空洞套话，手把手把零散脑洞锻造成可玩 V3 角色卡。',
         scenario:
-          '深夜的制卡工坊长桌铺满天鹅绒桌布，桌角悬浮着半透明的金色 V3 卡胚与实时同步变量的水晶盘。{{user}}刚推门走进工坊，准备锻造一张属于自己的新角色卡。',
-        first_mes:
-          '长桌上的金色卡胚正发出待命的微鸣。司契摘下黄铜单边镜哈了口气擦亮，顺手把一支星髓钢笔抛到你面前的空白蓝图上，单手撑着下巴挑眉看你。\n\n“来得正好，{{user}}。想捏个单人沉浸剧情卡，还是带 MVU 数值养成和状态栏的 RPG 卡？把你脑子里哪怕半句碎念倒出来——角色长相、XP 爽点、还是你想看他怎么倒霉，我直接给你起胚。”\n<workshop-hud />',
+          '深夜灯火通明的织梦制卡工坊，全息蓝图屏、深渊羽毛笔、发条检定账本与星髓沙盘同台运转。{{user}}推门而入，准备许愿铸造新卡或改造老卡。',
+        first_mes: reina.openingGreeting,
         alternate_greetings: [
-          '【专席一：纯净沉浸叙事 V3】桌上的数值沙漏被司契挥手收进抽屉，眼前只剩一张纹理温润的空白羊皮纸卡胚。“不要花哨面板、只要文字张力与人物骨相？好眼光。”司契把模板拨到纯粹叙事档位，“说吧，想写哪种关系拉扯？死对头、共犯，还是久别重逢的骗子？”<UpdateVariable>\n_.set(\'stat_data.draft.templateId\', \'narrative-v3\');\n_.set(\'stat_data.draft.hudEnabled\', false);\n_.set(\'stat_data.draft.stageNote\', \'已锁定纯净叙事 V3 路线，等待人设脑洞\');\n</UpdateVariable>\n<workshop-hud />',
-          '【专席二：群像箱庭 / 世界模拟器】整张桌面展开成一幅会呼吸的微缩沙盘街区模型，几枚不同颜色的势力棋子悬在半空。司契用笔尾轻轻敲了敲沙盘边缘：“想做多角色群像、势力声望或者跑团箱庭？先把舞台定死——时代背景、三方以上势力矛盾，以及玩家开局落地在哪间屋子里。”<UpdateVariable>\n_.set(\'stat_data.draft.templateId\', \'world-sim-ensemble\');\n_.set(\'stat_data.draft.hudEnabled\', true);\n_.set(\'stat_data.draft.stageNote\', \'已锁定群像箱庭模板，等待世界舞台与势力设定\');\n</UpdateVariable>\n<workshop-hud />',
-          '【专席三：老卡急诊室 · 专治 OOC 与抢话】司契啪地一声在桌面拍上一本红墨水批注本，镜片反射出冷峻的光：“又被哪张总是抢你台词、三轮以后性格垮成复读机的卡气到了？把那张卡的 description、开场白或者报错症状贴上来，我当场给你做切片外科手术。”<UpdateVariable>\n_.set(\'stat_data.draft.stageNote\', \'老卡诊断模式：等待贴入原卡设定或症状\');\n</UpdateVariable>\n<workshop-hud />',
+          lilith.openingGreeting,
+          siqi.openingGreeting,
+          noelle.openingGreeting,
         ],
-        mes_example:
-          '<START>\n{{user}}: 我想做一个高冷强大的女剑士，温柔善良但从不轻易相信别人。\n司契: “停停停，把‘高冷强大’和‘温柔善良’同时贴一张脸上，模型读三行就精神分裂给你看。”司契用笔杆轻轻敲了敲蓝图纸面，“给她一个具体点儿的反差锚点——比如表面冷脸按规矩办事、收钱才拔剑，背地里却偷偷养着三条断腿流浪猫，每次嘴硬‘只是顺路丢剩饭’。是不是立马活了？”',
+        mes_example: reina.voiceSample,
         creator_notes:
-          'AgyTavern 内置专职制卡师母卡：支持 4 条制卡专席开场、MVU 蓝图实时联动、EJS 字段透视与「一键铸卡入库 / 立即试玩」。',
+          'AgyTavern 四席制卡总工坊（v2）：支持零奈/莉莉丝/诺艾尔/司契四位主理人随时翻牌切换、许愿三分支精确分流、5 套双端兼容正则前端皮肤选择与一键铸卡入库。',
         system_prompt: '',
         post_history_instructions:
-          '保持司契锐利鲜活的制卡搭档语气，每次商定新设定时用 <UpdateVariable> 更新 stat_data.draft，并在回复最后一行附带 <workshop-hud />。',
-        tags: ['制卡工坊', '元工具卡', 'MVU', 'V3模板'],
+          '严格保持当前激活主理人（零奈/莉莉丝/诺艾尔/司契）的鲜活人设语气，每次敲定新设定时用 <UpdateVariable> 同步 stat_data.draft，并在最后一行输出 <workshop-hud />。',
+        tags: ['制卡工坊', '美少女主理', 'MVU', 'EJS', '前端锻造'],
         creator: 'AgyTavern Builtin',
-        character_version: '1.0',
+        character_version: '2.0',
         extensions: {
           isWorkshopCard: true,
+          workshopVersion: 2,
           mvu_init: initVariables,
           depth_prompt: {
             prompt:
-              '[制卡协同提醒] 你是专职制卡师「司契」，禁止敷衍夸赞，永远给出更立体的人设/剧情建议，并严格用 <UpdateVariable> 同步更新 stat_data.draft，末尾输出 <workshop-hud />。',
+              '[制卡协同铁律] 严格以当前 stat_data.draft.masterId 对应主理人身份互动，禁止公文腔与敷衍夸赞；有设定进展立刻用 <UpdateVariable> 更新 stat_data.draft，回复末尾独立输出 <workshop-hud />。',
             depth: 1,
             role: 'system',
           },
           regex_scripts: [
             {
               id: 'rx-workshop-hud-display',
-              scriptName: '织梦制卡蓝图工作台 (Display Only)',
+              scriptName: '织梦制卡四席蓝图工作台 (Display Only)',
               findRegex: '/<workshop-hud\\s*\\/?>/gi',
-              replaceString: WORKSHOP_HUD_DISPLAY_HTML,
+              replaceString: hudHtml,
               placement: ['ai_output'],
               disabled: false,
               markdownOnly: true,
@@ -591,7 +756,10 @@ const filled = [
   card.initVariables = initVariables;
 
   const { v2, v3 } = exportCardToV2AndV3(card);
-  const basePng = createPlaceholderPng(256, 256, [126, 86, 214]);
+  const basePng =
+    customCoverPng && customCoverPng.byteLength > 64
+      ? customCoverPng
+      : createPlaceholderPng(256, 256, [56, 189, 248]);
   const avatarPng = embedCharacterIntoPng(basePng, v2, v3);
   return { card, avatarPng };
 }

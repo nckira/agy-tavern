@@ -86,7 +86,7 @@ export function normalizeLorebook(raw: unknown, fallbackName = 'World Info', fal
     return {
       id: asString(e.id, `entry-${uid}-${idx}`),
       uid,
-      title: asString(e.comment ?? e.name, keys[0] || `Entry #${idx + 1}`),
+      title: asString(e.comment ?? e.name ?? e.title, keys[0] || `Entry #${idx + 1}`),
       keys,
       secondaryKeys,
       selective: asBoolean(e.selective, secondaryKeys.length > 0),
@@ -292,6 +292,11 @@ export function normalizeCharacterCard(
       role: normalizeRole(depthRaw.role),
     },
     regexScripts: normalizeRegexScripts(extensions.regex_scripts ?? raw.regexScripts),
+    ...(raw.initVariables && typeof raw.initVariables === 'object' && !Array.isArray(raw.initVariables)
+      ? { initVariables: raw.initVariables as Record<string, unknown> }
+      : extensions.mvu_init && typeof extensions.mvu_init === 'object' && !Array.isArray(extensions.mvu_init)
+        ? { initVariables: extensions.mvu_init as Record<string, unknown> }
+        : {}),
     extensions,
     createdAt: asNumber(raw.createdAt, now),
     updatedAt: now,

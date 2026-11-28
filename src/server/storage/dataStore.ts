@@ -7,7 +7,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   isBuiltinConnectionId,
   type AppSettings,
@@ -81,28 +82,79 @@ export class TavernDataStore {
     }
   }
 
+  private resolveBundledMasterPng(masterId: 'reina' | 'lilith' | 'noelle' | 'siqi'): Uint8Array | null {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      join(here, '..', '..', 'assets', 'masters', `${masterId}.png`),
+      join(here, '..', '..', '..', 'plugin-template', 'assets', 'masters', `${masterId}.png`),
+      join(process.cwd(), 'plugin-template', 'assets', 'masters', `${masterId}.png`),
+      join(process.cwd(), 'assets', 'masters', `${masterId}.png`),
+    ];
+    for (const p of candidates) {
+      if (existsSync(p)) {
+        try {
+          return new Uint8Array(readFileSync(p));
+        } catch {
+          // try next
+        }
+      }
+    }
+    return null;
+  }
+
   private ensureBuiltinWorkshopCard(wasFreshSeed: boolean): void {
-    const markerFile = join(this.dataDir, '.workshop_card_seeded_v1');
+    const markerFile = join(this.dataDir, '.workshop_card_seeded_v2');
     if (existsSync(markerFile)) {
       return;
     }
-    if (!this.getCard(CARDMAKER_WORKSHOP_ID)) {
-      const { card: workshopCard, avatarPng } = buildCardMakerWorkshopBundle();
-      const irene = this.getCard('card-irene-astral');
-      const updatedAt = wasFreshSeed && irene ? irene.updatedAt - 10 : Date.now();
-      this.saveCard(workshopCard, { updatedAt });
-      this.saveAsset(workshopCard.avatarFile || `${workshopCard.id}.png`, avatarPng);
-      if (this.listChats(CARDMAKER_WORKSHOP_ID).length === 0) {
-        const persona = this.listPersonas()[0];
-        const starterChat = createChatFromCard(
-          workshopCard,
-          persona?.id || 'persona-default',
-          persona?.name || '旅人',
-          {},
-        );
-        this.saveChat(starterChat);
+
+    // Copy all 4 master portraits into runtime assets/ if available
+    for (const mid of ['reina', 'lilith', 'noelle', 'siqi'] as const) {
+      const png = this.resolveBundledMasterPng(mid);
+      if (png) {
+        this.saveAsset(`workshop-master-${mid}.png`, png);
       }
     }
+
+    const existingWorkshop = this.getCard(CARDMAKER_WORKSHOP_ID);
+    const reinaCover = this.resolveBundledMasterPng('reina') || undefined;
+    const { card: workshopCard, avatarPng } = buildCardMakerWorkshopBundle(reinaCover);
+    const irene = this.getCard('card-irene-astral');
+    const updatedAt =
+      existingWorkshop?.updatedAt ??
+      (wasFreshSeed && irene ? irene.updatedAt - 10 : Date.now());
+
+    this.saveCard(workshopCard, { updatedAt });
+    this.saveAsset(workshopCard.avatarFile || `${workshopCard.id}.png`, avatarPng);
+
+    const existingChats = this.listChats(CARDMAKER_WORKSHOP_ID);
+    const persona = this.listPersonas()[0];
+    if (existingChats.length === 0) {
+      const starterChat = createChatFromCard(
+        workshopCard,
+        persona?.id || 'persona-default',
+        persona?.name || '旅人',
+        {},
+      );
+      this.saveChat(starterChat);
+    } else if (
+      existingChats.length === 1 &&
+      Object.values(existingChats[0].nodes).every((n) => n.parentId === null)
+    ) {
+      // Refresh untouched workshop chat so all 4 master seats appear as root swipes
+      const rebuilt = createChatFromCard(
+        workshopCard,
+        persona?.id || 'persona-default',
+        persona?.name || '旅人',
+        {},
+      );
+      this.saveChat({
+        ...rebuilt,
+        id: existingChats[0].id,
+        createdAt: existingChats[0].createdAt,
+      });
+    }
+
     writeFileSync(markerFile, String(Date.now()), 'utf-8');
   }
 

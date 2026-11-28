@@ -11,6 +11,7 @@ import { expandMacros } from '../prompt/macroEngine.ts';
 import {
   applyMvuUpdatesFromText,
   deepClone,
+  deepMergeMvuObjects,
   extractStructuredState,
   isPlainObject,
   serializeStructuredToFlat,
@@ -46,18 +47,36 @@ export function createChatFromCard(
   const nodes: Record<string, ChatNode> = {};
   const rootIds: string[] = [];
 
-  for (const rawGreeting of greetings) {
+  for (let gIdx = 0; gIdx < greetings.length; gIdx++) {
+    const rawGreeting = greetings[gIdx];
+    const patchMap = isPlainObject(card.extensions?.greeting_patches)
+      ? (card.extensions!.greeting_patches as Record<string, unknown>)
+      : undefined;
+    const rawPatchForIdx = patchMap && isPlainObject(patchMap[String(gIdx)])
+      ? (patchMap[String(gIdx)] as Record<string, unknown>)
+      : undefined;
+    const patchStruct = rawPatchForIdx
+      ? (isPlainObject(rawPatchForIdx.stat_data) ? rawPatchForIdx : { stat_data: rawPatchForIdx })
+      : undefined;
+
+    const mergedInitStruct = patchStruct
+      ? extractStructuredState({}, deepMergeMvuObjects(baseStructured || {}, patchStruct))
+      : baseStructured;
+    const effectiveBaseFlat = mergedInitStruct
+      ? serializeStructuredToFlat(mergedInitStruct, {})
+      : baseFlatVars;
+
     const expanded = expandMacros(rawGreeting, {
       charName: card.name,
       userName,
       charDescription: card.description,
       charPersonality: card.personality,
       scenario: card.scenario,
-      chatVariables: { ...baseFlatVars },
+      chatVariables: { ...effectiveBaseFlat },
       globalVariables,
     });
-    const seedStructured = baseStructured
-      ? deepClone(baseStructured)
+    const seedStructured = mergedInitStruct
+      ? deepClone(mergedInitStruct)
       : Object.keys(expanded.chatVariables).length > 0
         ? extractStructuredState(expanded.chatVariables)
         : {};

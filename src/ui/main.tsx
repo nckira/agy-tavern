@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import * as z from 'zod';
 import { App } from './App.tsx';
 import './styles.css';
+import './cardForge.css';
 
 (window as unknown as Record<string, unknown>).__AGY_ZOD__ = z;
 

@@ -1,4 +1,13 @@
 import { makeUuid, normalizeCharacterCard, normalizeLorebook } from './cardNormalizer.ts';
+import {
+  applyGreetingPatchesToCard,
+  buildUiForgeHtml,
+  buildUiForgeRegexPair,
+  UI_FORGE_THEME_IDS,
+  type GreetingPatchMap,
+  type UiForgeThemeId,
+} from './cardForgeEngine.ts';
+import { getWorkshopMaster, type WorkshopMasterId } from './workshopMasters.ts';
 import type { CharacterCard } from '../types.ts';
 
 export const CARDMAKER_WORKSHOP_ID = 'card-cardmaker-workshop';
@@ -15,7 +24,12 @@ export interface WorkshopLoreDraftItem {
 }
 
 export interface WorkshopCardDraft {
+  masterId?: WorkshopMasterId;
   templateId?: CardTemplateId;
+  uiThemeId?: UiForgeThemeId;
+  customHudTag?: string;
+  customHudHtml?: string;
+  greetingPatches?: GreetingPatchMap;
   createdCardId?: string;
   name?: string;
   tags?: string[];
@@ -38,6 +52,7 @@ export interface WorkshopCardDraft {
 
 export const CARD_TEMPLATE_IDS = [
   'narrative-v3',
+  'mvu-core',
   'mvu-rpg-hud',
   'world-sim-ensemble',
 ] as const;
@@ -201,13 +216,21 @@ const MVU_HUD_DISPLAY_HTML = `<tavern-card>
     <div class="rpg-bag" id="hud-bag"></div>
   </div>
   <div class="rpg-actions">
-    <button class="rpg-btn" type="button" onclick="window.TavernBridge.sendReply('我仔细观察周围环境与对方的神色细节。')">🔍 观察环境</button>
-    <button class="rpg-btn" type="button" onclick="window.TavernBridge.sendReply('我顺着眼下的话题继续试探交流。')">💬 深入交谈</button>
-    <button class="rpg-btn" type="button" onclick="const r = window.TavernBridge.roll('1d20'); window.TavernBridge.sendReply('（进行感知/交涉检定：1d20 = ' + r + '）我尝试捕捉关键线索或转机。')">🎲 灵感检定</button>
+    <button class="rpg-btn" type="button" onclick="window.__agySend('我仔细观察周围环境与对方的神色细节。')">🔍 观察环境</button>
+    <button class="rpg-btn" type="button" onclick="window.__agySend('我顺着眼下的话题继续试探交流。')">💬 深入交谈</button>
+    <button class="rpg-btn" type="button" onclick="const r = window.__agyRoll('1d20'); window.__agySend('（进行感知/交涉检定：1d20 = ' + r + '）我尝试捕捉关键线索或转机。')">🎲 灵感检定</button>
   </div>
 </div>
 <script>
 (function() {
+  window.__agySend = function(txt) {
+    if (window.TavernBridge && window.TavernBridge.sendReply) window.TavernBridge.sendReply(txt);
+    else if (window.TavernHelper && window.TavernHelper.triggerSlash) window.TavernHelper.triggerSlash('/send ' + txt + ' | /trigger');
+  };
+  window.__agyRoll = function(expr) {
+    if (window.TavernBridge && window.TavernBridge.roll) return window.TavernBridge.roll(expr);
+    return Math.floor(Math.random() * 20) + 1;
+  };
   function syncTheme(theme) {
     document.body.classList.toggle('light-theme', theme === 'light');
   }
@@ -329,13 +352,21 @@ const WORLD_SIM_DISPLAY_HTML = `<tavern-card>
     </div>
   </div>
   <div class="ws-actions">
-    <button class="ws-btn" type="button" onclick="window.TavernBridge.sendReply('我向在场人物打听城内近期动向与传闻。')">🗣️ 打听情报</button>
-    <button class="ws-btn" type="button" onclick="window.TavernBridge.sendReply('我离开当前区域，前往相邻地点探索。')">🧭 移动区域</button>
-    <button class="ws-btn" type="button" onclick="const r = window.TavernBridge.roll('1d100'); window.TavernBridge.sendReply('（触发世界事件检定 1d100 = ' + r + '）推进当前时段并观察局势变化。')">🎲 推进时段</button>
+    <button class="ws-btn" type="button" onclick="window.__wsSend('我向在场人物打听城内近期动向与传闻。')">🗣️ 打听情报</button>
+    <button class="ws-btn" type="button" onclick="window.__wsSend('我离开当前区域，前往相邻地点探索。')">🧭 移动区域</button>
+    <button class="ws-btn" type="button" onclick="const r = window.__wsRoll('1d100'); window.__wsSend('（触发世界事件检定 1d100 = ' + r + '）推进当前时段并观察局势变化。')">🎲 推进时段</button>
   </div>
 </div>
 <script>
 (function() {
+  window.__wsSend = function(txt) {
+    if (window.TavernBridge && window.TavernBridge.sendReply) window.TavernBridge.sendReply(txt);
+    else if (window.TavernHelper && window.TavernHelper.triggerSlash) window.TavernHelper.triggerSlash('/send ' + txt + ' | /trigger');
+  };
+  window.__wsRoll = function(expr) {
+    if (window.TavernBridge && window.TavernBridge.roll) return window.TavernBridge.roll(expr);
+    return Math.floor(Math.random() * 100) + 1;
+  };
   function syncTheme(theme) {
     document.body.classList.toggle('light-theme', theme === 'light');
   }
@@ -401,6 +432,27 @@ export function listCardTemplates(): CardTemplateSummary[] {
       defaultInitVariables: null,
       loreEntriesCount: 3,
       regexScriptsCount: 0,
+    },
+    {
+      id: 'mvu-core',
+      name: '纯 MVU 逻辑账本 V3 模板（零面板干扰）',
+      category: '沉浸记账 / 暗线因果 / 严谨逻辑',
+      summary: '完整保留 stat_data 变量树与 <UpdateVariable> 后台自动记账，不渲染任何前端卡片，兼顾纯文字沉浸与长线记忆。',
+      features: [
+        '开局自动注入 extensions.mvu_init 结构化状态账本',
+        '<UpdateVariable> 增量更新契约 + 历史指令静默剥离正则',
+        '零 HTML 弹窗干扰阅读，支持按需加挂 Zod 衍生规则',
+        '100% 兼容原版 SillyTavern + MVU 插件无缝导入',
+      ],
+      defaultInitVariables: {
+        stat_data: {
+          角色: { 好感度: 25, 信任度: 20, 当前情绪: '平静观察', 已解锁秘密: [] },
+          主角: { 状态: '正常', 持有物: ['关键信物'] },
+          因果账本: { 时间: '第一日 · 夜', 地点: '初始场景', 关键伏笔: '尚未触发' },
+        },
+      },
+      loreEntriesCount: 2,
+      regexScriptsCount: 1,
     },
     {
       id: 'mvu-rpg-hud',
@@ -526,6 +578,90 @@ export function getCardTemplateRaw(
               order: 120,
               content:
                 '银杏街档案馆在三年前的一场大火后正式封存，唯有{{char}}手头还留着半份未烧毁的借阅登记簿。',
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  if (templateId === 'mvu-core') {
+    const mvuCoreInit = {
+      stat_data: {
+        角色: { 好感度: 25, 信任度: 20, 当前情绪: '平静观察', 已解锁秘密: [] },
+        主角: { 状态: '正常', 持有物: ['关键信物'] },
+        因果账本: { 时间: '第一日 · 夜', 地点: '初始场景', 关键伏笔: '尚未触发' },
+      },
+    };
+    return {
+      ...(overrides?.id ? { id: overrides.id } : {}),
+      spec: 'chara_card_v3',
+      spec_version: '3.0',
+      data: {
+        name: charName,
+        description: `[身份与核心定位]\n${charName}表面保持克制礼貌的距离，实则在暗中权衡每一笔利益与因果得失。\n\n[外貌与行为锚点]\n习惯在倾听时不自觉用指腹摩挲袖口暗扣；面对试探总先反问半句再给真正答案。\n\n[暗线与执念]\n手头握有一桩未公开的旧案线索，仅在充分确认{{user}}可信后才会松口。`,
+        personality: '克制冷静、逻辑严密、恩怨分明、外冷内韧。',
+        scenario: '夜色渐沉，{{user}}与{{char}}在「初始场景」单独碰面，桌面上摆着尚未谈妥的筹码。',
+        first_mes: `室内的烛火轻轻晃了一下，将长桌两侧的影子拉得很长。{{char}}合上手中薄薄的卷宗，抬眼看向刚落座的{{user}}。\n\n“既然门已经关上了，客套话就省了吧。”{{char}}指尖在卷宗封皮上轻轻一叩，“先说说你的底线——你打算拿什么来换我手里的消息？”`,
+        alternate_greetings: [
+          `【分支二：旧友重逢】冷风灌进半开的窗扇，{{char}}站在窗边没有回头，声音却比记忆里低沉了几分：“三年没消息，一露面就踩进最麻烦的局里——这倒确实是你的作风，{{user}}。”`,
+        ],
+        mes_example: `<START>\n{{user}}: 你把每件事都算得这么清楚吗？\n{{char}}: “不算清楚的人，通常活不到复盘的那一天。”{{char}}神色未动，只将温茶往你面前推了半寸，“不过看在今晚你没撒谎的份上，这条消息算附赠。”`,
+        creator_notes: '使用 AgyTavern 纯 MVU 逻辑账本模板创建：具备后台 stat_data 自动记账与历史剥离正则，零前端面板打扰阅读。',
+        system_prompt: '',
+        post_history_instructions:
+          '保持沉浸细腻的中文叙事，严禁代写{{user}}言行；当关系、情绪、持有物或局势伏笔发生变动时，在回复末尾输出 <UpdateVariable> 更新 stat_data（无需输出任何 HTML 状态栏）。',
+        tags: ['原创', '纯MVU', '沉浸记账', 'V3'],
+        creator: 'AgyTavern Template',
+        character_version: '1.0',
+        extensions: {
+          mvu_init: mvuCoreInit,
+          depth_prompt: {
+            prompt:
+              '[边界与记账纪律] 严禁替{{user}}决定行动或对白。仅在剧情引起状态变化时于正文末尾输出 <UpdateVariable> 同步 stat_data。',
+            depth: 1,
+            role: 'system',
+          },
+          regex_scripts: [
+            {
+              id: 'rx-tpl-mvu-core-strip',
+              scriptName: '剥离历史楼层 <UpdateVariable> 指令块 (Prompt Only)',
+              findRegex: '/\\n?<UpdateVariable>[\\s\\S]*?<\\/UpdateVariable>/gi',
+              replaceString: '',
+              placement: ['ai_output'],
+              disabled: false,
+              markdownOnly: false,
+              promptOnly: true,
+              minDepth: 1,
+              maxDepth: null,
+            },
+          ],
+        },
+        character_book: {
+          name: `${charName} · 纯 MVU 逻辑世界书`,
+          scan_depth: 6,
+          token_budget: 2048,
+          max_recursion_steps: 4,
+          entries: [
+            {
+              uid: 1,
+              comment: '核心规则：后台静默 <UpdateVariable> 记账契约（常驻）',
+              keys: ['MVU_CORE_CONTRACT'],
+              constant: true,
+              position: 'at_depth',
+              depth: 0,
+              role: 'system',
+              order: 300,
+              content:
+                "[MVU 暗线记账协议]\n当本轮互动导致好感度、信任度、当前情绪、已解锁秘密、主角状态/持有物或时间/地点/关键伏笔变化时，在正文末尾附带：\n<UpdateVariable>\n_.set('stat_data.角色.好感度', 新数值);\n_.set('stat_data.角色.当前情绪', '新情绪');\n</UpdateVariable>\n无需输出任何可视化标签。",
+            },
+            {
+              uid: 2,
+              comment: '关键信物（触发条目示例）',
+              keys: ['信物', '关键信物'],
+              position: 'after_char',
+              order: 150,
+              content: '这枚关键信物表面刻有只有知情者才认得的暗记，出示它能令{{char}}确认{{user}}的来历。',
             },
           ],
         },
@@ -841,13 +977,6 @@ function parseDraftTemplateId(raw: Record<string, unknown>): CardTemplateId {
   return 'narrative-v3';
 }
 
-function ensureHudTagOnGreeting(text: string, tagName: 'status-hud' | 'world-hud'): string {
-  const re = new RegExp(`<${tagName}\\b`, 'i');
-  if (re.test(text)) return text;
-  const trimmed = text.trimEnd();
-  return `${trimmed}\n<${tagName} />`;
-}
-
 /**
  * Compile a drafted workshop JSON/MVU payload into a playable V3 CharacterCard.
  * Browser-safe (zero node:* imports) and preserves non-workshop cards.
@@ -873,16 +1002,38 @@ export function compileWorkshopDraftToCard(
     name: charName,
   });
 
-  const hudEnabled = rawDraft.hudEnabled !== false;
-  const hudTag: 'status-hud' | 'world-hud' | null =
-    !hudEnabled || templateId === 'narrative-v3'
+  const master = getWorkshopMaster(
+    typeof rawDraft.masterId === 'string' ? rawDraft.masterId : 'reina',
+  );
+  const rawUiTheme = typeof rawDraft.uiThemeId === 'string' ? rawDraft.uiThemeId.trim() : '';
+  const uiThemeId: UiForgeThemeId | undefined = (
+    UI_FORGE_THEME_IDS as readonly string[]
+  ).includes(rawUiTheme)
+    ? (rawUiTheme as UiForgeThemeId)
+    : undefined;
+
+  const hudEnabled =
+    rawDraft.hudEnabled !== undefined
+      ? Boolean(rawDraft.hudEnabled)
+      : templateId === 'mvu-rpg-hud' || templateId === 'world-sim-ensemble';
+  const customTagClean = asNonEmptyStringTpl(rawDraft.customHudTag)?.replace(/[^A-Za-z0-9_-]/g, '');
+  const hudTag: string | null =
+    !hudEnabled || templateId === 'narrative-v3' || templateId === 'mvu-core'
       ? null
-      : templateId === 'world-sim-ensemble'
-        ? 'world-hud'
-        : 'status-hud';
+      : customTagClean
+        ? customTagClean
+        : templateId === 'world-sim-ensemble'
+          ? 'world-hud'
+          : 'status-hud';
+
+  const ensureGenericHudTag = (text: string, tag: string): string => {
+    const re = new RegExp(`<${tag}\\b`, 'i');
+    if (re.test(text)) return text;
+    return `${text.trimEnd()}\n<${tag} />`;
+  };
 
   const rawFirstMes = asNonEmptyStringTpl(rawDraft.firstMes) ?? base.firstMes;
-  const firstMes = hudTag ? ensureHudTagOnGreeting(rawFirstMes, hudTag) : rawFirstMes;
+  const firstMes = hudTag ? ensureGenericHudTag(rawFirstMes, hudTag) : rawFirstMes;
 
   const rawAlts = Array.isArray(rawDraft.alternateGreetings)
     ? rawDraft.alternateGreetings.filter(
@@ -890,7 +1041,7 @@ export function compileWorkshopDraftToCard(
       )
     : undefined;
   const alternateGreetings = (rawAlts && rawAlts.length > 0 ? rawAlts : base.alternateGreetings).map(
-    (g) => (hudTag ? ensureHudTagOnGreeting(g, hudTag) : g),
+    (g) => (hudTag ? ensureGenericHudTag(g, hudTag) : g),
   );
 
   const tags = Array.isArray(rawDraft.tags)
@@ -984,12 +1135,37 @@ export function compileWorkshopDraftToCard(
     );
   }
 
+  let nextRegexScripts = hudEnabled
+    ? base.regexScripts
+    : templateId === 'mvu-core'
+      ? base.regexScripts
+      : [];
+
+  const customHudHtml = asNonEmptyStringTpl(rawDraft.customHudHtml);
+  if (hudEnabled && hudTag && (customHudHtml || uiThemeId)) {
+    const htmlPayload =
+      customHudHtml ||
+      buildUiForgeHtml({
+        themeId: uiThemeId || 'cyber-glitch',
+        tagName: hudTag,
+        title: `${charName} · 状态面板`,
+      });
+    nextRegexScripts = buildUiForgeRegexPair({
+      tagName: hudTag,
+      html: htmlPayload,
+      scriptLabel: `${charName} 定制前端面板`,
+    });
+  }
+
   const nextExtensions: Record<string, unknown> = {
     ...(existingWorkshopCard?.extensions || {}),
     ...(base.extensions || {}),
     createdByWorkshop: true,
+    workshopMasterId: master.id,
     sourceTemplateId: templateId,
+    ...(uiThemeId ? { uiThemeId } : {}),
     depth_prompt: depthPrompt,
+    regex_scripts: nextRegexScripts,
   };
   if (nextMvuInit !== undefined) {
     nextExtensions.mvu_init = nextMvuInit;
@@ -997,7 +1173,7 @@ export function compileWorkshopDraftToCard(
     delete nextExtensions.mvu_init;
   }
 
-  return {
+  let forgedCard: CharacterCard = {
     ...base,
     id: cardId,
     avatarFile: existingWorkshopCard?.avatarFile || `${cardId}.png`,
@@ -1010,17 +1186,27 @@ export function compileWorkshopDraftToCard(
     mesExample: asNonEmptyStringTpl(rawDraft.mesExample) ?? base.mesExample,
     creatorNotes:
       asNonEmptyStringTpl(rawDraft.creatorNotes) ??
-      `由「织梦制卡工坊 · 司契」基于 ${templateId} 模板锻造。`,
+      `由「织梦制卡工坊 · ${master.shortName}」基于 ${templateId} 分支锻造。`,
     systemPrompt: asNonEmptyStringTpl(rawDraft.systemPrompt) ?? base.systemPrompt,
     postHistoryInstructions:
       asNonEmptyStringTpl(rawDraft.postHistoryInstructions) ?? base.postHistoryInstructions,
     tags: tags.length > 0 ? tags : ['原创角色'],
-    creator: existingWorkshopCard?.creator || '织梦制卡工坊',
+    creator: existingWorkshopCard?.creator || `织梦工坊 · ${master.shortName}`,
     specVersion: 'v3',
     depthPrompt,
     characterBook: nextBook,
-    regexScripts: hudEnabled ? base.regexScripts : [],
+    regexScripts: nextRegexScripts,
     initVariables: nextMvuInit,
     extensions: nextExtensions,
   };
+
+  if (isPlainObjectTpl(rawDraft.greetingPatches)) {
+    forgedCard = applyGreetingPatchesToCard(
+      forgedCard,
+      rawDraft.greetingPatches as GreetingPatchMap,
+      true,
+    );
+  }
+
+  return forgedCard;
 }

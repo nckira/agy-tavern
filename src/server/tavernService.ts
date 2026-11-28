@@ -13,6 +13,12 @@ import {
   normalizeRegexScripts,
 } from '../core/cards/cardNormalizer.ts';
 import { compileWorkshopDraftToCard } from '../core/cards/cardMakerWorkshop.ts';
+import { getWorkshopMaster } from '../core/cards/workshopMasters.ts';
+import {
+  buildUiForgeHtml,
+  dryRunCardLorebook,
+  type UiForgeThemeId,
+} from '../core/cards/cardForgeEngine.ts';
 import { normalizePersona, resolveEffectivePersona } from '../core/cards/personaStore.ts';
 import {
   activateNodePath,
@@ -1015,8 +1021,58 @@ export class TavernService {
         return this.store.saveSettings({ ...current, ...(payload as Partial<AppSettings>) });
       }
 
-      case 'card.save':
-        return this.saveCard(payload as unknown as CharacterCard);
+      case 'card.save': {
+        const saved = this.saveCard(payload as unknown as CharacterCard);
+        // Re-embed latest V2/V3 metadata into PNG asset so export is always fresh
+        const existingPng = saved.avatarFile ? this.store.readAsset(saved.avatarFile) : null;
+        if (existingPng && isPngBuffer(existingPng)) {
+          const { v2, v3 } = exportCardToV2AndV3(saved);
+          this.store.saveAsset(saved.avatarFile!, embedCharacterIntoPng(existingPng, v2, v3));
+        }
+        if (payload.__rebuildStarterChat) {
+          const existingChats = this.store.listChats(saved.id);
+          const settings = this.store.getSettings();
+          const persona = resolveEffectivePersona(
+            this.store.listPersonas(),
+            settings.activePersonaId,
+            saved,
+          );
+          if (existingChats.length === 0) {
+            this.createNewChat(saved.id);
+          } else {
+            const firstChat = existingChats[0];
+            const untouched =
+              Object.values(firstChat.nodes).every((n) => n.parentId === null) &&
+              !firstChat.agyBridgeState?.hostConversationId;
+            if (untouched) {
+              const rebuilt = this.seedChatInitialMvu(
+                createChatFromCard(saved, persona.id, persona.name, settings.globalVariables),
+                saved,
+                persona,
+                settings,
+              );
+              this.store.saveChat({
+                ...rebuilt,
+                id: firstChat.id,
+                createdAt: firstChat.createdAt,
+              });
+            }
+          }
+        }
+        if (payload.__switchToCard) {
+          const chat = this.ensureChatForCard(saved.id);
+          const curSettings = this.store.getSettings();
+          this.store.saveSettings({
+            ...curSettings,
+            activeCardId: saved.id,
+            activeChatIdByCard: {
+              ...curSettings.activeChatIdByCard,
+              [saved.id]: chat.id,
+            },
+          });
+        }
+        return saved;
+      }
 
       case 'card.createFromDraft': {
         const draft = isPlainObject(payload.draft)
@@ -2249,6 +2305,340 @@ export class TavernService {
               : 'image/png';
         return {
           dataUrl: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`,
+        };
+      }
+
+      case 'forge.aiAssist': {
+        const kind =
+          payload.kind === 'wish-ui' || payload.kind === 'wish-reforge'
+            ? payload.kind
+            : 'wish-card';
+        const wishPrompt = String(payload.prompt || '').trim();
+        if (!wishPrompt) throw new Error('请先输入你的许愿描述或改造要求');
+
+        const master = getWorkshopMaster(
+          typeof payload.masterId === 'string' ? payload.masterId : 'reina',
+        );
+        const branchMode =
+          payload.templateId === 'narrative-v3' ||
+          payload.templateId === 'mvu-core' ||
+          payload.templateId === 'world-sim-ensemble'
+            ? payload.templateId
+            : 'mvu-rpg-hud';
+        const uiThemeId = (typeof payload.uiThemeId === 'string'
+          ? payload.uiThemeId
+          : 'cyber-glitch') as UiForgeThemeId;
+
+        const settings = this.store.getSettings();
+        const requestedConnId =
+          typeof payload.connectionId === 'string' && payload.connectionId
+            ? payload.connectionId
+            : settings.activeConnectionId;
+        const connFound = this.store.getConnectionWithSecret(requestedConnId);
+
+        if (!connFound || connFound.profile.driver === 'agy-host-bridge') {
+          return {
+            mode: 'host-bridge-required',
+            masterName: master.name,
+            message:
+              '当前激活端点为「Antigravity 原生模型桥接」——可直接点击旁边的「💬 唤起工坊主理人共创」或切换至已配置 API Key / 本地 Ollama 端点直连生成。',
+          };
+        }
+
+        const systemInstruction =
+          kind === 'wish-ui'
+            ? `${master.personaPrompt}\n请根据用户许愿，设计一个用于角色卡正则渲染的完整 <tavern-card>...</tavern-card> HTML+CSS+JS 前端面板。\n铁律：\n1. 根标签必须是 <tavern-card> ... </tavern-card>，支持 body.light-theme 亮暗色自适应。\n2. 通过 window.TavernHelper.getVariables({ type: 'chat' }).stat_data 读取变量并监听 window.addEventListener('message', ev => { if (ev.data?.source === 'agy-tavern-host' && ev.data?.type === 'vars') ... }) 实时重绘。\n3. 快捷交互按钮必须同时兼容 window.TavernBridge?.sendReply(txt) 与原版酒馆助手 window.TavernHelper?.triggerSlash('/send ' + txt + ' | /trigger')。\n4. 只输出纯净的 <tavern-card>...</tavern-card> 代码，不要包裹 markdown 代码块。`
+            : `${master.personaPrompt}\n请根据用户的许愿脑洞，输出严格合法的 JSON 对象（禁止包裹 markdown 代码块，直接以 { 开头以 } 结尾），结构匹配 WorkshopCardDraft：\n{\n  "masterComment": "用你的人设口吻吐槽/点评两句设计亮点",\n  "name": "角色名",\n  "templateId": "${branchMode}",\n  "uiThemeId": "${uiThemeId}",\n  "hudEnabled": ${branchMode === 'mvu-rpg-hud' || branchMode === 'world-sim-ensemble'},\n  "tags": ["标签1", "标签2"],\n  "description": "高密度骨相、反差细节与行为锚点（350~650字）",\n  "personality": "精炼性格特质",\n  "scenario": "开局具体场景与矛盾",\n  "firstMes": "黄金三段式主开场白（严禁代写{{user}}言行）",\n  "alternateGreetings": ["差异化世界线分支开场白 #1", "差异化分支开场白 #2"],\n  "mesExample": "<START>\\n{{user}}: ...\\n{{char}}: ...",\n  "depthPrompt": "@D1 贴底防抢话与文风纪律",\n  "mvuInit": { "stat_data": { ... } },\n  "loreEntries": [{ "title": "条目名", "keys": ["关键词"], "constant": false, "position": "after_char", "content": "世界书或 EJS 动态内容" }]\n}`;
+
+        const currentCardJson = isPlainObject(payload.currentCard)
+          ? `\n\n[参考原卡摘要]\n${JSON.stringify(
+              {
+                name: payload.currentCard.name,
+                description: payload.currentCard.description,
+                personality: payload.currentCard.personality,
+                firstMes: payload.currentCard.firstMes,
+                initVariables: payload.currentCard.initVariables,
+              },
+              null,
+              2,
+            ).slice(0, 3500)}`
+          : '';
+
+        const activePreset =
+          this.store.getPreset(settings.activePresetId) || createDefaultPreset();
+        const out = await streamWithDriver({
+          profile: connFound.profile,
+          apiKey: connFound.apiKey,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: `${wishPrompt}${currentCardJson}` },
+          ],
+          params: {
+            ...activePreset.params,
+            maxResponseTokens: Math.max(2400, activePreset.params.maxResponseTokens),
+          },
+          signal: AbortSignal.timeout(60_000),
+          callbacks: { onDelta: () => {}, onThinking: () => {} },
+        });
+
+        const rawText = out.content.trim();
+        if (kind === 'wish-ui') {
+          const cardMatch = /<tavern-card>[\s\S]*<\/tavern-card>/i.exec(rawText);
+          const htmlCode =
+            cardMatch?.[0] ||
+            buildUiForgeHtml({ themeId: uiThemeId, title: '定制状态面板' });
+          return {
+            mode: 'ok',
+            masterName: master.shortName,
+            html: htmlCode,
+          };
+        }
+
+        const strippedFence = rawText
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        const firstBrace = strippedFence.indexOf('{');
+        const lastBrace = strippedFence.lastIndexOf('}');
+        if (firstBrace < 0 || lastBrace <= firstBrace) {
+          throw new Error('模型未返回有效 JSON 蓝图，请重试或换个描述');
+        }
+        const parsedDraft = JSON.parse(strippedFence.slice(firstBrace, lastBrace + 1)) as Record<
+          string,
+          unknown
+        >;
+        return {
+          mode: 'ok',
+          masterName: master.shortName,
+          masterComment:
+            typeof parsedDraft.masterComment === 'string' ? parsedDraft.masterComment : '',
+          draft: {
+            ...parsedDraft,
+            masterId: master.id,
+            templateId: parsedDraft.templateId || branchMode,
+            uiThemeId: parsedDraft.uiThemeId || uiThemeId,
+          },
+        };
+      }
+
+      case 'forge.smokeTest': {
+        const rawCard = isPlainObject(payload.card)
+          ? (payload.card as unknown as CharacterCard)
+          : null;
+        if (!rawCard) throw new Error('Missing card payload for smoke test');
+
+        const card = normalizeCharacterCard(
+          {
+            ...rawCard,
+            data: {
+              name: rawCard.name,
+              description: rawCard.description,
+              personality: rawCard.personality,
+              scenario: rawCard.scenario,
+              first_mes: rawCard.firstMes,
+              alternate_greetings: rawCard.alternateGreetings,
+              mes_example: rawCard.mesExample,
+              creator_notes: rawCard.creatorNotes,
+              system_prompt: rawCard.systemPrompt,
+              post_history_instructions: rawCard.postHistoryInstructions,
+              tags: rawCard.tags,
+              creator: rawCard.creator,
+              character_version: rawCard.characterVersion,
+              extensions: {
+                ...(rawCard.extensions || {}),
+                depth_prompt: rawCard.depthPrompt,
+                regex_scripts: rawCard.regexScripts,
+                ...(rawCard.initVariables ? { mvu_init: rawCard.initVariables } : {}),
+              },
+              character_book: rawCard.characterBook,
+            },
+          },
+          { id: rawCard.id || 'smoke-card' },
+        );
+        card.initVariables = rawCard.initVariables;
+
+        const settings = this.store.getSettings();
+        const persona = resolveEffectivePersona(
+          this.store.listPersonas(),
+          settings.activePersonaId,
+          card,
+        );
+        const preset = this.store.getPreset(settings.activePresetId) || createDefaultPreset();
+
+        // Build temporary in-memory chat across 3 simulated user turns
+        let tempChat = createChatFromCard(card, persona.id, persona.name, settings.globalVariables);
+        const testPrompts = [
+          '我打量着周围的环境，没有急着表态，只平静地问：“你刚才话里留了一半没说吧？”',
+          '我把随身信物按在桌面上推过去半寸，观察你的反应。',
+          '“行，既然条件摆开了，那接下来按我的节奏走。”',
+        ];
+
+        const rounds: Array<{
+          round: number;
+          userInput: string;
+          assembledTokens: number;
+          triggeredLoreCount: number;
+          assistantReply: string;
+          mvuPatchesApplied: number;
+          hudRendered: boolean;
+          historyStrippedCleanly: boolean;
+          godmodWarning: boolean;
+          liveLlm: boolean;
+        }> = [];
+
+        const runLive = Boolean(payload.liveLlm);
+        const connFound = runLive
+          ? this.store.getConnectionWithSecret(
+              typeof payload.connectionId === 'string'
+                ? payload.connectionId
+                : settings.activeConnectionId,
+            )
+          : null;
+        const canRunLive = Boolean(connFound && connFound.profile.driver !== 'agy-host-bridge');
+
+        for (let i = 0; i < 3; i++) {
+          const userInput = testPrompts[i];
+          const leafBefore = getActiveLeafNode(tempChat);
+          const userAppended = appendMessage(tempChat, leafBefore?.id || null, {
+            role: 'user',
+            name: persona.name,
+            content: userInput,
+          });
+          tempChat = userAppended.session;
+
+          const books = [
+            ...(card.characterBook ? [card.characterBook] : []),
+            ...this.store
+              .listLorebooks()
+              .filter(
+                (b) =>
+                  card.boundLorebookIds.includes(b.id) ||
+                  settings.globalLorebookIds.includes(b.id),
+              ),
+          ];
+          const scripts = this.getEffectiveScripts(card, preset);
+
+          const branchNodes = getActiveBranch(tempChat).map((t) => t.node);
+          const curLeaf = branchNodes[branchNodes.length - 1];
+          const curFlat = curLeaf ? { ...curLeaf.variablesSnapshot } : {};
+          const curStruct = extractStructuredState(curFlat, curLeaf?.structuredVariables);
+
+          const preview = assemblePrompt({
+            card,
+            persona,
+            preset,
+            lorebooks: books,
+            history: branchNodes,
+            regexScripts: scripts,
+            chatVariables: curFlat,
+            structuredVariables: curStruct,
+            globalVariables: settings.globalVariables,
+          });
+
+          // Verify history regex stripping on previous assistant floors (if i >= 1)
+          const historyHasUnstrippedHud =
+            i >= 1 &&
+            preview.messages.some(
+              (m) =>
+                m.role === 'assistant' &&
+                /<(?:status-hud|world-hud|UpdateVariable)\b/i.test(m.content),
+            );
+
+          let rawReply = '';
+          if (canRunLive && connFound) {
+            const out = await streamWithDriver({
+              profile: connFound.profile,
+              apiKey: connFound.apiKey,
+              messages: preview.messages,
+              params: { ...preset.params, maxResponseTokens: 700 },
+              signal: AbortSignal.timeout(45_000),
+              callbacks: { onDelta: () => {}, onThinking: () => {} },
+            });
+            rawReply = out.content;
+          } else {
+            // Deterministic pipeline simulation reply testing MVU + EJS + Regex HUD
+            const hasMvu = Boolean(
+              card.initVariables && Object.keys(card.initVariables).length > 0,
+            );
+            const displayRx = card.regexScripts.find((r) => !r.disabled && r.markdownOnly);
+            const sampleHudTag = displayRx?.findRegex.includes('world-hud')
+              ? '<world-hud />'
+              : displayRx
+                ? '<status-hud />'
+                : '';
+            const statRoot = isPlainObject(card.initVariables?.stat_data)
+              ? (card.initVariables!.stat_data as Record<string, unknown>)
+              : {};
+            const firstGroupKey = Object.keys(statRoot)[0];
+            const firstGroupObj =
+              firstGroupKey && isPlainObject(statRoot[firstGroupKey])
+                ? (statRoot[firstGroupKey] as Record<string, unknown>)
+                : null;
+            const firstNumKey = firstGroupObj
+              ? Object.keys(firstGroupObj).find((k) => typeof firstGroupObj[k] === 'number')
+              : undefined;
+
+            const simPatch =
+              hasMvu && firstGroupKey && firstNumKey
+                ? `\n<UpdateVariable>\n_.set('stat_data.${firstGroupKey}.${firstNumKey}', ${35 + i * 20});\n</UpdateVariable>`
+                : '';
+            rawReply = `【模拟陪练第 ${i + 1} 轮响应】${card.name}目光微动，并未替${persona.name}做任何决定，而是顺着话头抛出了新的线索钩子。${simPatch}${sampleHudTag ? `\n${sampleHudTag}` : ''}`;
+          }
+
+          const prevStruct = extractStructuredState(
+            preview.mutatedVariables,
+            preview.mutatedStructuredVariables,
+          );
+          const mvuApplied = applyMvuUpdatesFromText(rawReply, prevStruct);
+          const nextStruct =
+            mvuApplied.patches.length > 0 ? mvuApplied.nextState : prevStruct;
+          const nextFlat = serializeStructuredToFlat(nextStruct, preview.mutatedVariables);
+
+          const displayOut = applyRegexPipeline(mvuApplied.cleanedText || rawReply, {
+            phase: 'display',
+            depth: 0,
+            scripts,
+          });
+          const hudRendered = /<tavern-card>/i.test(displayOut);
+          const godmodWarning =
+            /(?:^|\n)\s*\{\{user\}\}\s*[：:]/.test(rawReply) ||
+            new RegExp(`${persona.name}(?:心里暗想|决定|不由得说道)`).test(rawReply);
+
+          const botAppended = appendMessage(tempChat, userAppended.node.id, {
+            role: 'assistant',
+            name: card.name,
+            content: mvuApplied.cleanedText || rawReply,
+            variablesSnapshot: nextFlat,
+            structuredVariables: nextStruct,
+          });
+          tempChat = botAppended.session;
+
+          rounds.push({
+            round: i + 1,
+            userInput,
+            assembledTokens: preview.totalTokens,
+            triggeredLoreCount: preview.triggeredLore.length,
+            assistantReply: rawReply,
+            mvuPatchesApplied: mvuApplied.patches.length,
+            hudRendered,
+            historyStrippedCleanly: !historyHasUnstrippedHud,
+            godmodWarning,
+            liveLlm: canRunLive,
+          });
+        }
+
+        const leafAfter = getActiveLeafNode(tempChat);
+        const finalEjsCheck = dryRunCardLorebook(
+          card,
+          leafAfter?.structuredVariables,
+          persona.name,
+        );
+
+        return {
+          liveLlmUsed: canRunLive,
+          rounds,
+          finalStructuredVariables: leafAfter?.structuredVariables || {},
+          ejsAfter3Rounds: finalEjsCheck.entries.filter((e) => e.hasEjs),
         };
       }
 

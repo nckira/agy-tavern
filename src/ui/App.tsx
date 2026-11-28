@@ -35,6 +35,10 @@ import { LeftSidebar } from './components/LeftSidebar.tsx';
 import { ChatCanvas } from './components/ChatCanvas.tsx';
 import { StudioPanel } from './components/StudioPanel.tsx';
 import { CharacterModal } from './components/CharacterModal.tsx';
+import {
+  CardForgeWorkspace,
+  type ForgeTabId,
+} from './components/CardForgeWorkspace.tsx';
 import { PromptXRayModal } from './components/PromptXRayModal.tsx';
 import { BranchTreeModal } from './components/BranchTreeModal.tsx';
 import { MvuInspectorDrawer } from './components/MvuInspectorDrawer.tsx';
@@ -79,6 +83,8 @@ export const App: React.FC = () => {
   });
 
   const [mobileView, setMobileView] = useState<'chat' | 'left' | 'right'>('chat');
+  const [appMode, setAppMode] = useState<'play' | 'forge'>('play');
+  const [forgeTab, setForgeTab] = useState<ForgeTabId>('wish');
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
 
@@ -137,6 +143,11 @@ export const App: React.FC = () => {
         setCanHostBridge(bridgeClient.canUseHostBridge());
       });
       unsubTool = bridgeClient.onToolPayload(async (payload) => {
+        if (payload.view === 'forge' || payload.view === 'studio') {
+          setAppMode('forge');
+        } else if (payload.view === 'chat' || payload.view === 'play') {
+          setAppMode('play');
+        }
         if (payload.cardId) {
           await bridgeClient.rpc('settings.update', { activeCardId: payload.cardId }).catch(() => {});
         }
@@ -736,6 +747,22 @@ export const App: React.FC = () => {
             <span className="brand-dot" />
             AgyTavern
           </span>
+          <div className="mode-switch-pill" title="在沉浸游玩舞台与全能写卡工作台之间切换">
+            <button
+              type="button"
+              className={`mode-switch-btn ${appMode === 'play' ? 'active' : ''}`}
+              onClick={() => setAppMode('play')}
+            >
+              🎭 酒馆游玩
+            </button>
+            <button
+              type="button"
+              className={`mode-switch-btn ${appMode === 'forge' ? 'active' : ''}`}
+              onClick={() => setAppMode('forge')}
+            >
+              ⚒️ 全能写卡台
+            </button>
+          </div>
           <span className="pill-badge">
             {connectedHost ? 'MCP App Host 已连接' : '本地独立模式'}
           </span>
@@ -766,6 +793,74 @@ export const App: React.FC = () => {
         </div>
       </div>
 
+      {appMode === 'forge' ? (
+        <CardForgeWorkspace
+          key={forgeTab}
+          cards={cards}
+          activeCard={activeCard}
+          connections={connections}
+          activeConnectionId={settings.activeConnectionId}
+          theme={effectiveTheme}
+          initialTab={forgeTab}
+          onSelectCard={(id) => void handleSelectCard(id)}
+          onSaveCard={async (card, opts) => {
+            const saved = await bridgeClient.rpc<CharacterCard>('card.save', {
+              ...(card as unknown as Record<string, unknown>),
+              __rebuildStarterChat: Boolean(opts?.rebuildStarterChat),
+              __switchToCard: Boolean(opts?.switchToPlay),
+            });
+            await loadBootstrap();
+            if (opts?.switchToPlay) {
+              setAppMode('play');
+            }
+            return saved;
+          }}
+          onJumpToWorkshopChat={async (masterId, branchId, prefillWish) => {
+            await handleSelectCard(CARDMAKER_WORKSHOP_ID);
+            const refreshed = await bridgeClient.rpc<BootstrapResponse>('bootstrap', {
+              isAuxPane: canHostBridge,
+            });
+            const wkChatId = refreshed.settings.activeChatIdByCard[CARDMAKER_WORKSHOP_ID];
+            const wkChat = refreshed.chats.find((c) => c.id === wkChatId);
+            if (wkChat) {
+              const branch = getActiveBranchUI(wkChat);
+              const leaf = branch[branch.length - 1]?.node;
+              const prevStruct = extractStructuredState(
+                leaf?.variablesSnapshot || {},
+                leaf?.structuredVariables,
+              );
+              const prevDraft =
+                prevStruct.stat_data && typeof prevStruct.stat_data === 'object'
+                  ? ((prevStruct.stat_data as Record<string, unknown>).draft as Record<string, unknown> | undefined)
+                  : undefined;
+              await bridgeClient.rpc('chat.setStructuredVars', {
+                chatId: wkChat.id,
+                merge: true,
+                structuredVariables: {
+                  stat_data: {
+                    ...(prevStruct.stat_data && typeof prevStruct.stat_data === 'object'
+                      ? prevStruct.stat_data
+                      : {}),
+                    draft: {
+                      ...(prevDraft || {}),
+                      masterId,
+                      templateId: branchId,
+                      hudEnabled: branchId === 'mvu-rpg-hud' || branchId === 'world-sim-ensemble',
+                    },
+                  },
+                },
+              });
+            }
+            await loadBootstrap();
+            if (prefillWish.trim()) {
+              setComposerText(prefillWish.trim());
+            }
+            setAppMode('play');
+            setMobileView('chat');
+          }}
+        />
+      ) : (
+      <>
       {/* Narrow Aux-Pane Switcher */}
       <div className="compact-tabs">
         <button
@@ -803,8 +898,20 @@ export const App: React.FC = () => {
               activeChatId={activeChat?.id || ''}
               onSelectCard={(id) => void handleSelectCard(id)}
               onImportCardFile={handleImportCardFile}
-              onNewCard={() => setEditingCardModal({ open: true, card: null })}
-              onEditCard={(c) => setEditingCardModal({ open: true, card: c })}
+              onNewCard={() => {
+                setForgeTab('wish');
+                setAppMode('forge');
+              }}
+              onEditCard={(c) => {
+                if (c.id === CARDMAKER_WORKSHOP_ID) {
+                  void handleSelectCard(c.id);
+                  setAppMode('play');
+                  return;
+                }
+                void handleSelectCard(c.id);
+                setForgeTab('prose');
+                setAppMode('forge');
+              }}
               onDeleteCard={async (id) => {
                 await bridgeClient.rpc('card.delete', { id });
                 await loadBootstrap();
@@ -1094,6 +1201,8 @@ export const App: React.FC = () => {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {activeCard && activeChat && mvuZodScripts.length > 0 && (
         <MvuZodRuntimeHost
